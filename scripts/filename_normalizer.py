@@ -123,8 +123,16 @@ def _year(source: str) -> str:
 
 
 def canonical_stem(source: str, fallback: str = "untitled") -> str:
+    metadata = extract_header_metadata(source)
+    return canonical_stem_from_metadata(metadata["title"], metadata["authors"], metadata["year"], fallback)
+
+
+def extract_header_metadata(source: str) -> dict:
+    """Provisional search hints only; the summary/publisher pass finalizes them."""
     head = source[:12000]
-    return canonical_stem_from_metadata(_title(head), _authors(head), _year(head), fallback)
+    dois = {match.group(0).rstrip(".,;:)") for match in re.finditer(r"10\.\d{4,9}/[^\s<>\]\[\"']+", head, re.I)}
+    return {"title": _title(head), "authors": _authors(head), "year": _year(head),
+            "doi": next(iter(dois)) if len(dois) == 1 else ""}
 
 
 def _metadata_surname(author: object) -> str:

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from llm_wiki_common import add_root_arg, read_yaml_md, write_yaml_md
+from synthesis_map import render_links
 
 
 def wiki_language(root: Path) -> str:
@@ -35,6 +36,9 @@ def build_wiki(root: Path, card: Path) -> Path:
 - Card: [[../cards/{stem}|{labels[3]}]]
 - Source: [[../sources/{stem}|{labels[4]}]]
 - Bibliography key: `@{data.get('citation_key', '')}`
+- Metadata approval: `{data.get('metadata_status', 'open')}`
+- Metadata verification: `{(data.get('metadata_verification') or {}).get('status', 'pending')}`
+- Publication stage: `{data.get('publication_stage') or 'unknown'}`
 
 ## {labels[0]}
 
@@ -43,6 +47,10 @@ def build_wiki(root: Path, card: Path) -> Path:
 ## {labels[1]}
 
 {findings or ('핵심 결과는 ingest 후 작성됩니다.' if ko else 'Key findings are written after ingest.')}
+
+## Synthesis Links
+
+{render_links(root, stem, '') or 'No synthesis mapping is defined yet.'}
 
 ## {labels[2]}
 

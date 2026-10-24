@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 
 from llm_wiki_common import add_root_arg, iter_cards, load_registry, read_yaml_md, utc_now
+from synthesis_map import synthesis_links_for
+from verify_metadata import metadata_digest
 
 
 def qc_report(root: Path) -> dict:
@@ -39,15 +41,58 @@ def qc_report(root: Path) -> dict:
             issues.append({"type": "duplicate_doi", "doi": doi, "record_ids": ids})
     for card in iter_cards(root):
         data, body = read_yaml_md(card)
+        metadata_check = data.get("metadata_verification") or {}
+        if metadata_check:
+            rid = data.get("record_id", f"paper:{card.stem}")
+            if metadata_check.get("status") != "verified":
+                issues.append({"record_id": rid, "type": "metadata_verification_pending", "status": metadata_check.get("status")})
+            elif metadata_check.get("metadata_digest") != metadata_digest(data):
+                issues.append({"record_id": rid, "type": "metadata_verification_stale", "message": "Bibliographic fields changed after verification."})
+            report_path = root / str(metadata_check.get("report") or "__missing_metadata_report__")
+            if not report_path.is_file():
+                issues.append({"record_id": rid, "type": "metadata_report_missing"})
         summary = data.get("summary", {}) or {}
         status = summary.get("status", data.get("status", "unsummarized"))
         if status != "summarized":
             continue
-        required = ("## Theory & Literature Review", "## Findings", "## Discussion", "## Directly Citable Evidence")
+        mapped_links = synthesis_links_for(root, card.stem)
+        if not any(item["category"] in {"overviews", "concepts"} for item in mapped_links):
+            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "synthesis_orphan", "message": "A summarized paper must link to at least one overview or concept page."})
+        for item in mapped_links:
+            synthesis_page = root / "wiki" / f"{item['path']}.md"
+            if synthesis_page.exists():
+                synthesis_text = synthesis_page.read_text(encoding="utf-8")
+                if not re.search(rf"\[\[\.\./{re.escape(card.stem)}(?:\||\]\])", synthesis_text):
+                    issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "missing_reverse_synthesis_link", "target": item["path"]})
+        required = ("# Deep Summary", "## Theory & Literature Review", "## Findings", "## Discussion")
         missing = [section for section in required if section not in body]
-        evidence_count = len(re.findall(r"\((?:p\.\s*\d+;\s*(?:source_page|pdf)-verified|page unavailable;\s*source-text-verified)\)", body))
-        if missing or evidence_count < 3:
-            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "summary_evidence_gate", "missing_sections": missing, "verified_evidence_count": evidence_count})
+        citation_pattern = r"\((?:p\.\s*\d+;\s*(?:source_page|pdf)-verified|page unavailable;\s*source-text-verified)\)"
+        sparse_sections = []
+        for heading in ("Theory & Literature Review", "Findings", "Discussion"):
+            section_marker = f"## {heading}"
+            if section_marker not in body:
+                continue
+            section_body = body.rsplit(section_marker, 1)[1].split("\n## ", 1)[0]
+            if len(re.findall(citation_pattern, section_body)) < 3 and "Coverage note:" not in section_body:
+                sparse_sections.append(heading)
+        if missing or sparse_sections:
+            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "summary_evidence_gate", "missing_sections": missing, "sections_without_sufficient_evidence_or_coverage_note": sparse_sections})
+        if "## Directly Citable Evidence" in body:
+            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "redundant_direct_evidence_section", "message": "Inline claim evidence is canonical; the legacy duplicate evidence table must be removed."})
+        related = data.get("related", {}) or {}
+        missing_related = []
+        if not isinstance(related.get("wiki"), list) or not related.get("wiki"):
+            missing_related.append("wiki")
+        if not any(isinstance(related.get(key), list) and related.get(key) for key in ("overviews", "concepts")):
+            missing_related.append("overviews_or_concepts")
+        if missing_related:
+            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "incomplete_related_metadata", "missing_fields": missing_related})
+        if "## Related Synthesis Pages" not in body:
+            issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "missing_synthesis_links", "message": "Every summarized card must expose its related synthesis pages."})
+        else:
+            related_section = body.split("## Related Synthesis Pages", 1)[1].split("## Related Links", 1)[0]
+            if not any(f"../wiki/{category}/" in related_section for category in ("overviews", "concepts")):
+                issues.append({"record_id": data.get("record_id", f"paper:{card.stem}"), "type": "incomplete_synthesis_links", "missing_categories": ["overviews_or_concepts"]})
     markdown_files = list(root.rglob("*.md"))
     targets = {p.resolve().with_suffix("") for p in markdown_files}
     for page in markdown_files:

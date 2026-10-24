@@ -55,6 +55,9 @@ Every ingest, audit, correction, and refresh must resolve an exact `record_id` b
 2. Read `sources/` when the card is incomplete or a claim needs verification.
 3. Read the PDF in `papers/` when parsed text or page/figure context is insufficient.
 4. Use external web or scholarly search only when explicitly requested or when running metadata audit.
+   Mandatory ingest metadata verification is an authorized part of ingest: query
+   Crossref and inspect the actual publisher page in an available browser. Aside
+   and its skill are optional; never silently skip verification when unavailable.
 5. If local evidence is missing, say so. Do not invent citations, DOI values, results, or claims.
 
 For a bound PhD project, the KM adapter must resolve the database from that project's `project-config.json`, not the current working directory. The allowed corpus is exactly `indexes/`, `wiki/`, `cards/`, and (only for evidence verification) `sources/`. Use internal DB search by default. Search the web only when the user explicitly asks for external/current literature. Preserve the KM engine fallback order (GraphRAG, Obsidian CLI, Obsidian MCP, restricted text fallback); engine choice does not change the corpus reading order above. Never silently scan the whole vault or unrelated folders.
@@ -71,7 +74,13 @@ discover inbox PDFs
   -> parse with Docling
   -> validate extracted text
   -> create a provisional parsed source and move valid PDFs to papers/
+  -> query Crossref and save the paper-scoped comparison report
   -> summarize the parsed source and finalize title/author/year metadata
+  -> inspect the actual publisher citation/status page in a browser; optionally
+     load aside-browser and use Aside when the user has installed it
+  -> include publisher_verification (method: browser or aside) in the evidence
+  -> compare finalized metadata with Crossref again; record verification separately
+     from human open/locked approval, retaining failures/conflicts as needs_review
   -> rekey the PDF, source, card, wiki, and parse manifest to the final stem
   -> rebuild registry, indexes, refs.bib, QC, and wiki-site
   -> report success, failure, duplicate, excluded, and needs-review items
@@ -82,6 +91,13 @@ The rebuild step also maintains `wiki/{overviews,concepts,projects,questions}/in
 The optional static web layer lives in `wiki-site/`. It is generated from `wiki/`, `cards/`, and `sources/` by `scripts/build_html_site.py`, must remain separate from canonical Markdown, and must be safe to publish through GitHub Pages. Rebuild it after wiki, card, or source changes and verify that generated local HTML links and assets resolve.
 
 Use `scripts/ingest_batch.py` for deterministic file operations. LLM judgment is used for improving summaries after source extraction; scripts do not call another LLM.
+
+Follow `docs/metadata-verification.md` for the required publisher evidence schema,
+optional Aside installation, local API configuration, and online/print/article-number
+handling. A successful parse is an admission, not a completed ingest. Do not infer
+final publication from an article number or a DOI alone. Routine metadata audits
+skip locked records; explicit locked drift checks do not authorize modifications.
+No OpenAlex query or automatic recheck scheduler is implemented in this path.
 
 Filename normalization has two stages. Parsing creates a provisional stem so the source can be admitted and passed to the summary workflow. After summary metadata is finalized, the canonical writer rekeys the PDF, source, card, wiki, and parse manifest to the final `YYYY_Author_ShortTitle` stem. The same final stem is used by registry, index, bibliography, QC, and HTML outputs. Collisions receive deterministic author suffixes; filename decisions do not require a second full-document LLM read.
 

@@ -16,6 +16,22 @@ The DB root is detected from `scripts/install_research_tools.py` by default, so 
 
 ## Install Commands
 
+### Ingest verification and optional Aside
+
+The Crossref client uses Python's standard library and requires no extra package.
+See [metadata verification](metadata-verification.md) for the required independent
+publisher-page check. Use your agent's available browser or a human-inspected page.
+Aside Browser and the `aside-browser` skill are optional alternatives; install them
+only if you choose Aside, following the current instructions at
+[Aside](https://aside.com/). When installed, run `aside guide` and follow the
+installed skill before browsing. This repository does not automatically install,
+log in to, or start Aside. No personal browser profile or path is bundled.
+
+Copy `.env.example` to an ignored local `.env` if endpoint overrides are needed.
+Supported values include `CROSSREF_BASE_URL`, `OPENALEX_BASE_URL`, and optional
+`CROSSREF_MAILTO`. Process environment overrides `.env`, which overrides public
+defaults. Configuring the OpenAlex endpoint does not enable an OpenAlex query.
+
 Preview only:
 
 ```sh

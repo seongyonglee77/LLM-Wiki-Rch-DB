@@ -96,7 +96,7 @@ def guess_stem(pdf: Path, text: str, source_hash: str) -> str:
     return base[:90].strip("-") or source_hash[:12]
 
 
-def parse_pdf(pdf: Path, root: Path, out_dir: Path | None = None, stem: str | None = None, allow_fallback: bool = True) -> dict:
+def parse_pdf(pdf: Path, root: Path, out_dir: Path | None = None, stem: str | None = None, allow_fallback: bool = True, write_manifest: bool = True) -> dict:
     if not pdf.exists() or pdf.suffix.lower() != ".pdf":
         raise SystemExit(f"PDF not found: {pdf}")
     out_dir = out_dir or root / "sources"
@@ -122,8 +122,9 @@ def parse_pdf(pdf: Path, root: Path, out_dir: Path | None = None, stem: str | No
     frontmatter = ["---"] + [f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in manifest.items()] + ["---", ""]
     source_path.parent.mkdir(parents=True, exist_ok=True)
     source_path.write_text("\n".join(frontmatter) + text, encoding="utf-8")
-    manifest_path = root / "logs" / f"parse-{stem}.json"
-    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    if write_manifest:
+        manifest_path = root / "logs" / f"parse-{stem}.json"
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
 
 

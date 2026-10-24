@@ -19,13 +19,36 @@ The implementation specification is preserved at [`docs/llm-wiki-custom-prd.md`]
 
 ## Recommended two-pass summary profile
 
+### Ingest and bibliographic verification update (2026-10-24)
+
+- Ingest stages PDF extraction, validates duplicates, and finalizes canonical names
+  only after source-grounded metadata and the detailed summary are ready.
+- Crossref comparison is required on admission and against the finalized metadata.
+  A publisher-page check is also required; missing evidence blocks finalization.
+- Use your available browser for the publisher check. **Aside Browser and the
+  `aside-browser` skill are optional**, installed only if you choose that provider.
+  No Aside dependency is installed automatically.
+- Verification (`pending_publisher`, `needs_review`, `verified`) is separate from
+  human approval (`open`, `locked`). Routine audits skip locked records.
+- Article numbers are retained separately from page ranges and exported as `eid`;
+  online and print dates remain separate. Publisher evidence determines stage.
+- `.env.example` documents public Crossref/OpenAlex endpoints. A local ignored
+  `.env` may override them; OpenAlex querying and follow-up scheduling remain planned.
+
+See [metadata verification](docs/metadata-verification.md) and the
+[technical change log](docs/changelog.md). No personal papers or records accompany
+this update.
+
+
 The repository is model-agnostic: its Python scripts do not call an LLM. In a Codex workflow, use the selected model for both summary and source-grounded verification passes:
 
 ```text
 Docling parse
+  -> staged admission and Crossref metadata comparison
   -> temporary sanitized Markdown view
   -> the selected model writes the detailed summary and evidence JSON
   -> a second pass verifies claims and quotations against the source
+  -> publisher-page check (browser or optional Aside) and final Crossref comparison
   -> deterministic scripts validate exact quotations and required sections
   -> final filename rekey and registry/index/QC/HTML rebuild
 ```

@@ -24,6 +24,8 @@ Use this local router for natural-language llm-wiki operations in this root.
 
 ## Required Behavior
 
+- Every new ingest must query Crossref and inspect the actual publisher citation/status page in an available browser. Follow `docs/metadata-verification.md`; `publisher_verification` must use `method: browser` or `method: aside`, with actual observations and evidence. Aside Browser and its skill are optional user installations. Load the installed `aside-browser` skill and run its guide only when using Aside. No script installs or launches an LLM/browser agent. A missing check blocks final summary writes; a blocked/unavailable check is explicitly needs-review and never verified. Keep verification independent of open/locked approval. Routine audits skip locked records. Preserve article numbers and online/print publication dates separately; do not assume online publication is provisional.
+
 - Load root `AGENTS.md` and `km-config.json`.
 - State active root, read scope, write scope, and whether records are `open` or `locked`.
 - For single-paper maintenance, resolve exact `record_id` and preserve unrelated cards, records, QC evidence, and `refs.bib` entries.

@@ -15,8 +15,26 @@ from typing import Any
 
 from llm_wiki_common import add_root_arg, read_yaml_md, slugify, write_yaml_md
 from rekey_record import rekey_record
+from synthesis_map import related_metadata, render_links
+from verify_metadata import normalize_doi, save_report, validate_publisher_check, verification_result
 
 REQUIRED_EVIDENCE_SECTIONS = ("Theory & Literature Review", "Findings", "Discussion")
+MIN_MAJOR_CLAIMS = 3
+REQUIRED_DETAIL_FIELDS = (
+    "gaps_and_research_questions",
+    "theoretical_framework",
+    "method_context",
+    "method_participants",
+    "method_data_sources",
+    "method_procedure",
+    "method_analysis_methods",
+    "key_claims",
+    "conclusion",
+    "unique_contributions",
+    "future_work",
+    "literature_use",
+    "citation_notes",
+)
 PAGE_MARKER = re.compile(r"<!--\s*page:\s*(\d+)\s*-->", re.I)
 
 
@@ -38,11 +56,31 @@ def require_string(value: Any, label: str) -> str:
     return value.strip()
 
 
+def require_detail(value: Any, label: str) -> str:
+    """Accept prose or a concise list while keeping the rendered card readable."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, list) and value and all(isinstance(item, str) and item.strip() for item in value):
+        return "\n".join(f"- {item.strip()}" for item in value)
+    raise ValueError(f"{label} must be a non-empty string or list of strings")
+
+
+def canonical_heading(heading: str) -> str:
+    normalized = re.sub(r"\s+", " ", heading).strip().casefold()
+    if normalized in {"results", "findings/results", "findings & results", "findings and results"}:
+        return "Findings"
+    if normalized in {"discussion & implications", "discussion/conclusion", "discussion and conclusion"}:
+        return "Discussion"
+    return heading.strip()
+
+
 def validate_claim(claim: dict[str, Any], source_body: str, pages: dict[int, str]) -> dict[str, Any]:
     if not isinstance(claim, dict):
         raise ValueError("Each claim must be an object")
     text = require_string(claim.get("claim"), "claim")
     quote = require_string(claim.get("quote"), "quote")
+    interpretation = require_string(claim.get("interpretation"), f"interpretation for claim '{text}'")
+    why_it_matters = require_string(claim.get("why_it_matters"), f"why_it_matters for claim '{text}'")
     page, verification = claim.get("page"), claim.get("verification")
     if page in (None, ""):
         page = None
@@ -61,10 +99,20 @@ def validate_claim(claim: dict[str, Any], source_body: str, pages: dict[int, str
             raise ValueError(f"Claim '{text}' declares source page {page}, but that page is unavailable")
         if normalise(quote) not in normalise(pages[page]):
             raise ValueError(f"Quote for claim '{text}' was not found on source page {page}")
-    return {"claim": text, "quote": quote, "page": page, "verification": verification}
+    return {
+        "claim": text,
+        "interpretation": interpretation,
+        "why_it_matters": why_it_matters,
+        "quote": quote,
+        "page": page,
+        "verification": verification,
+    }
 
 
 def validate_evidence(evidence: dict[str, Any], source_body: str) -> list[dict[str, Any]]:
+    depth = evidence.get("summary_depth")
+    if not isinstance(depth, dict) or depth.get("level") != "deep":
+        raise ValueError("Evidence must declare summary_depth.level: deep")
     sections = evidence.get("sections")
     if not isinstance(sections, list):
         raise ValueError("Evidence must contain a sections list")
@@ -72,12 +120,20 @@ def validate_evidence(evidence: dict[str, Any], source_body: str) -> list[dict[s
     for section in sections:
         if not isinstance(section, dict):
             raise ValueError("Each section must be an object")
-        heading = require_string(section.get("heading"), "section heading")
+        heading = canonical_heading(require_string(section.get("heading") or section.get("name"), "section heading"))
+        overview = require_string(section.get("overview"), f"overview for section '{heading}'")
         claims = section.get("claims")
-        if not isinstance(claims, list) or not claims:
-            raise ValueError(f"Section '{heading}' must contain at least one evidence-backed claim")
+        coverage_note = section.get("coverage_note", "")
+        if not isinstance(coverage_note, str):
+            raise ValueError(f"Section '{heading}' coverage_note must be a string")
+        if not isinstance(claims, list):
+            raise ValueError(f"Section '{heading}' claims must be a list")
+        if len(claims) < 1 and not coverage_note.strip():
+            raise ValueError(f"Section '{heading}' needs an evidence-backed claim or a coverage_note explaining why none is available")
+        if heading in REQUIRED_EVIDENCE_SECTIONS and len(claims) < MIN_MAJOR_CLAIMS and not coverage_note.strip():
+            raise ValueError(f"Section '{heading}' must contain at least {MIN_MAJOR_CLAIMS} substantive claims")
         headings.add(heading)
-        validated.append({"heading": heading, "claims": [validate_claim(item, source_body, pages) for item in claims]})
+        validated.append({"heading": heading, "overview": overview, "coverage_note": coverage_note.strip(), "claims": [validate_claim(item, source_body, pages) for item in claims]})
     missing = [heading for heading in REQUIRED_EVIDENCE_SECTIONS if heading not in headings]
     if missing:
         raise ValueError(f"Evidence is missing required deep-summary sections: {', '.join(missing)}")
@@ -85,14 +141,22 @@ def validate_evidence(evidence: dict[str, Any], source_body: str) -> list[dict[s
 
 
 def render_section(section: dict[str, Any]) -> str:
-    lines = [f"## {section['heading']}", ""]
+    lines = [f"## {section['heading']}", "", section["overview"], ""]
+    if section.get("coverage_note"):
+        lines += [f"Coverage note: {section['coverage_note']}", ""]
     for item in section["claims"]:
         locator = f"p. {item['page']}; source_page-verified" if item["page"] is not None else "page unavailable; source-text-verified"
-        lines += [f"- {item['claim']}", f"  - Evidence: \"{item['quote']}\" ({locator})", ""]
+        lines += [
+            f"- Claim: {item['claim']}",
+            f"  - Interpretation: {item['interpretation']}",
+            f"  - Evidence: \"{item['quote']}\" ({locator})",
+            f"  - Why it matters: {item['why_it_matters']}",
+            "",
+        ]
     return "\n".join(lines).rstrip()
 
 
-def build_body(data: dict[str, Any], evidence: dict[str, Any], sections: list[dict[str, Any]]) -> str:
+def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], sections: list[dict[str, Any]]) -> str:
     keywords = evidence.get("keywords", [])
     if not isinstance(keywords, list):
         raise ValueError("keywords must be a list")
@@ -100,11 +164,10 @@ def build_body(data: dict[str, Any], evidence: dict[str, Any], sections: list[di
     one_sentence = require_string(evidence.get("one_sentence"), "one_sentence")
     limitations = require_string(evidence.get("limitations"), "limitations")
     relevance = require_string(evidence.get("relevance"), "relevance")
-    rows = ["| Claim | Direct quotation | Page | Verification |", "|---|---|---:|---|"]
-    for section in sections:
-        for item in section["claims"]:
-            page = item["page"] if item["page"] is not None else ""
-            rows.append(f"| {item['claim']} | \"{item['quote']}\" | {page} | {item['verification']} |")
+    detail_fields = {
+        field: require_detail(evidence.get(field), field)
+        for field in REQUIRED_DETAIL_FIELDS
+    }
     claims = lambda heading: " ".join(item["claim"] for section in sections if section["heading"] == heading for item in section["claims"])
     return f'''# Quick Card
 
@@ -128,6 +191,14 @@ def build_body(data: dict[str, Any], evidence: dict[str, Any], sections: list[di
 
 {purpose}
 
+## Background (Theory & Literature Review)
+
+{next((section['overview'] for section in sections if section['heading'] == 'Theory & Literature Review'), 'Not applicable: the source does not provide a literature-review or background section.')}
+
+## Method
+
+{detail_fields['method_context']}
+
 ## Findings
 
 {claims("Findings")}
@@ -136,29 +207,83 @@ def build_body(data: dict[str, Any], evidence: dict[str, Any], sections: list[di
 
 {claims("Discussion")}
 
+{detail_fields['conclusion']}
+
 # Deep Summary
 
 ## Research Problem and Purpose
 
 {purpose}
 
+## Gaps & Research Questions
+
+{detail_fields['gaps_and_research_questions']}
+
+## Theoretical Framework
+
+{detail_fields['theoretical_framework']}
+
+## Methodology
+
+### Context
+
+{detail_fields['method_context']}
+
+### Participants
+
+{detail_fields['method_participants']}
+
+### Data Sources
+
+{detail_fields['method_data_sources']}
+
+### Procedure
+
+{detail_fields['method_procedure']}
+
+### Analysis Methods
+
+{detail_fields['method_analysis_methods']}
+
 {"\n\n".join(render_section(section) for section in sections)}
 
-## Directly Citable Evidence
+## Unique Contributions
 
-{"\n".join(rows)}
+{detail_fields['unique_contributions']}
+
+## Key Claims
+
+{detail_fields['key_claims']}
 
 ## Limitations
 
 {limitations}
 
+## Conclusion
+
+{detail_fields['conclusion']}
+
 ## Relevance to My Study
 
 {relevance}
 
+## Future Work
+
+{detail_fields['future_work']}
+
+## Possible Use in Literature Review
+
+{detail_fields['literature_use']}
+
 ## Citation Notes
 
-Every claim above is linked to an exact quotation checked against the parsed source. `source_page` denotes a parsed-source page marker; `source_text` denotes an exact source-text match where no reliable page locator was available. PDF re-reading is not part of summary verification; page-level checking is left for manual review.
+{detail_fields['citation_notes']}
+
+Every substantive claim above is linked to an exact quotation checked against the parsed source. `source_page` denotes a parsed-source page marker; `source_text` denotes an exact source-text match where no reliable page locator was available. PDF re-reading is not part of summary verification; page-level checking is left for manual review.
+
+## Related Synthesis Pages
+
+{render_links(root, data['stem'], '../wiki/') or '- No synthesis mapping is defined for this record.'}
 
 ## Related Links
 
@@ -173,7 +298,7 @@ def migrate_card_schema(data: dict[str, Any]) -> dict[str, Any]:
     summary.setdefault("status", data.pop("status", "unsummarized"))
     summary.setdefault("structure_policy", data.pop("structure_policy", "source_structure"))
     data["summary"] = summary
-    for obsolete in ("paper_id", "file_name", "topics", "projects", "related", "review_log"):
+    for obsolete in ("paper_id", "file_name", "topics", "projects", "review_log"):
         data.pop(obsolete, None)
     return data
 
@@ -193,6 +318,16 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
         raise ValueError("keywords must be a list")
     for field in ("purpose", "one_sentence", "limitations", "relevance"):
         require_string(evidence.get(field), field)
+    for field in REQUIRED_DETAIL_FIELDS:
+        require_detail(evidence.get(field), field)
+    old_card = root / "cards" / f"{stem}.md"
+    if old_card.exists() and read_yaml_md(old_card)[0].get("metadata_status") == "locked":
+        raise PermissionError(f"Cannot rewrite locked record: {record_id}")
+    # Validate the browser handoff before any rekey or card write. Scripts do
+    # not launch an LLM: the active agent uses a browser or optional Aside.
+    publisher_check = validate_publisher_check(evidence.get("publisher_verification"), evidence)
+    metadata_check = verification_result(evidence, publisher_check, root=root)
+    metadata_check["source_hash"] = source_meta.get("source_hash", "")
     # The finalized summary metadata becomes the final identity of the record.
     # Rekey before writing the canonical card so all downstream rebuilds use
     # the same stem for PDF, source, card, wiki, and generated indexes.
@@ -202,18 +337,27 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
     data, _ = read_yaml_md(card_path if card_path.exists() else root / "templates" / "template-paper-summary.md")
     data = migrate_card_schema(data)
     data.update({"record_id": record_id, "stem": stem, "title": final_title, "authors": final_authors, "year": str(evidence.get("year", "")), "research_design": final_design, "citation_key": evidence.get("citation_key") or slugify(f"{final_authors[0]} {evidence.get('year', '')}"), "tags": evidence.get("keywords", [])})
-    if evidence.get("doi"):
-        data["doi"] = str(evidence["doi"])
-        data["url"] = str(evidence["doi"])
+    if "doi" in evidence:
+        data["doi"] = normalize_doi(evidence["doi"])
+        data["url"] = "https://doi.org/" + data["doi"] if data["doi"] else publisher_check["url"]
     citation_info = data.setdefault("citation_info", {})
-    for field in ("source_type", "source_title", "volume", "issue", "pages", "publisher"):
-        if evidence.get(field) not in (None, ""):
+    for field in ("source_type", "source_title", "volume", "issue", "pages", "article_number", "publisher", "editors"):
+        if field in evidence and evidence[field] is not None:
             citation_info[field] = evidence[field]
     data.setdefault("provenance", {}).update({"source_path": str(source.relative_to(root))})
+    if publisher_check["status"] == "verified":
+        data["publication_stage"] = publisher_check["publication_stage"]
+    if metadata_check["crossref"]["status"] == "match":
+        data["publication_dates"] = metadata_check["crossref"].get("metadata", {}).get("publication_dates", {})
+    report = save_report(root, record_id, metadata_check)
+    data["metadata_verification"] = {"status": metadata_check["status"], "checked_at": metadata_check["checked_at"], "report": report, "metadata_digest": metadata_check["metadata_digest"]}
+    data["metadata_authority"] = "publisher_page" if publisher_check["status"] == "verified" else "publisher_pdf"
+    data["provenance"].update({"metadata_checked_at": metadata_check["checked_at"], "metadata_sources": [url for url in (metadata_check["crossref"].get("url"), publisher_check.get("url")) if url]})
     data["summary"].update({"level": "deep", "status": "summarized", "structure_policy": "source_structure"})
+    data["related"] = related_metadata(root, stem)
     quote_status = "partial" if any(item["verification"] == "source_text" for section in sections for item in section["claims"]) else "verified"
     data["verification"] = {"summary_verified": False, "quote_verification_status": quote_status, "quote_verification_pass_rate": 1.0, "claim_verification_pass_rate": 1.0, "requires_human_review": True, "verified_at": ""}
-    write_yaml_md(card_path, data, build_body(data, evidence, sections))
+    write_yaml_md(card_path, data, build_body(root, data, evidence, sections))
     return card_path
 
 
@@ -228,24 +372,24 @@ def main() -> int:
     if not isinstance(evidence, dict):
         raise SystemExit("Evidence JSON must be an object")
     card = build_summary_card(root, Path(args.source).resolve(), evidence)
-    # Keep direct summary-card use in sync with the normal ingest pipeline:
-    # the finalized metadata, indexes, bibliography, QC, and static site must
-    # describe the same canonical record. ingest_batch may invoke these stages
-    # again after the card returns; those deterministic rebuilds are safe.
-    from build_html_site import build as build_html_site
+    # Finalize deterministic outputs after the LLM-authored evidence has been
+    # validated and the canonical stem/record_id is known. This also refreshes
+    # wiki-site after summary finalization (the initial parse only had a
+    # provisional record). Synthesis links may be refined separately; run
+    # rebuild_all again after those judgments are written.
     from build_indexes import build_indexes
     from build_registry import build_registry
     from export_refs_bib import export_refs
-    from llm_wiki_common import read_yaml_md
     from qc_report import qc_report
+    from rebuild_all import rebuild_all
 
     data, _body = read_yaml_md(card)
     record_id = str(data["record_id"])
     build_registry(root)
     build_indexes(root)
     export_refs(root, {record_id})
+    rebuild_all(root, str(data["stem"]))
     qc_report(root)
-    build_html_site(root, root / "wiki-site")
     print(card.relative_to(root))
     return 0
 

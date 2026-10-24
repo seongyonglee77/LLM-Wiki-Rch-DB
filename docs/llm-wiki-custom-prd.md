@@ -2,6 +2,16 @@
 
 > Version: 1.4
 > Status: implementation specification
+
+> **2026-10-24 ingest/metadata implementation update:** New ingest admissions and
+> finalized bibliographic metadata receive real Crossref comparisons. Independent
+> publisher-page evidence is required before summary finalization. Use an available
+> browser; Aside Browser and its skill are optional installations. Verification
+> state is separate from human open/locked approval, and routine audits skip locked
+> cards. Online/print dates and article numbers are preserved separately. See
+> [metadata-verification.md](metadata-verification.md) and
+> [changelog.md](changelog.md). OpenAlex comparison and follow-up scheduling remain
+> proposed. No personal records or local runtime paths are included in this update.
 > Language: configurable per vault/project; the setup must ask the user before creating knowledge content.
 
 > **v1.2 quality correction (2026-09-05):** A parsed source, metadata shell, bibliography entry, or link-only wiki node is not a completed ingest. Completion now requires a source-grounded detailed summary, a populated synthesis connection, and content-aware QC. The default card state is `unsummarized` until that work is done.

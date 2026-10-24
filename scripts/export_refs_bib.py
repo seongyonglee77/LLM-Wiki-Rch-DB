@@ -39,6 +39,7 @@ def card_to_entry(card: Path) -> tuple[str, str, str]:
         "volume": info.get("volume", ""),
         "number": info.get("issue", ""),
         "pages": info.get("pages", ""),
+        "eid": info.get("article_number", ""),
         "publisher": info.get("publisher", ""),
     }
     body = [f"@{entry_type(data)}{{{key},"]
