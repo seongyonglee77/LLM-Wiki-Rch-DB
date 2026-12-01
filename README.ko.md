@@ -2,14 +2,14 @@
 
 Language: [English README (EN)](README.md) · **한국어 (KO)**
 
-Release: **v0.3.0**
+Release: **v0.3.1**
 
 논문 PDF를 넣으면 **원문, 근거가 달린 요약카드, 연결된 위키, 참고문헌, 정적 웹**이 만들어지는 `llm-wiki` 템플릿입니다. 그리고 **어느 연구 프로젝트 폴더에서든** 그 DB를 찾아 쓸 수 있습니다. 이 저장소에는 논문이나 요약 기록이 들어 있지 않습니다.
 
 ```text
  PDF → inbox/ ─ ingest ─▶ sources/ ─▶ cards/ ─▶ wiki/ ─▶ indexes/ · refs.bib · qc/ · wiki-site/
                                          ▲
- 연구 프로젝트 ── rch-search ─────────────┘   (읽기 전용: DB · 내 연구 폴더 · 요청하면 웹)
+ 연구 프로젝트 ── db-research ─────────────┘   (읽기 전용: DB · 내 연구 폴더 · 요청하면 웹)
 ```
 
 ## 빠른 시작: AI에게 말로 시키기
@@ -32,7 +32,7 @@ python scripts/install_research_tools.py
 
 | 스킬 | 하는 일 | 필수 여부 |
 |---|---|---|
-| `rch-search` | DB, 내 연구 폴더, 웹(요청 시) 검색. 서버 불필요 | 권장 |
+| `db-research` | DB, 내 연구 폴더, 웹(요청 시) 검색. 서버 불필요 | 권장 |
 | `project-init` | 연구 프로젝트에 파일 3개를 만들고 DB 경로를 기록 | 선택 |
 | `project-literature` | 문헌 후보·채택·원문 인용 확인·선택 BibTeX | 선택 |
 | `llm-wiki-ops` | DB 폴더에서 ingest와 재생성 | 선택 (DB 폴더에는 이미 `.agents/skills/`에 있음) |
@@ -47,7 +47,7 @@ python scripts/install_research_tools.py
 |---|---|---|
 | DB 폴더 | `inbox에 있는 PDF를 ingest해 줘. 실패와 검토 필요 항목을 따로 알려 줘.` | 중복 검사 → 변환 → 서지 대조 → 인용 검증 요약 → 위키·색인 |
 | DB 폴더 | `QC를 돌리고 문제만 알려 줘. 아직 고치지 마.` | 품질 점검 |
-| 아무 폴더 | `내 DB에서 teacher agency와 생성형 AI 문헌을 찾아 줘.` | `rch-search` |
+| 아무 폴더 | `내 DB에서 teacher agency와 생성형 AI 문헌을 찾아 줘.` | `db-research` |
 | 아무 폴더 | `내 연구 폴더에서 이 개념을 전에 어디에 썼는지 찾아 줘.` | 연구 폴더의 Markdown 검색 |
 | 아무 폴더 | `DB를 먼저 찾고, 웹에서 2024년 이후 문헌도 찾아 줘.` | DB + 학술 API, 설치돼 있으면 paper-search·Aside |
 | 프로젝트 폴더 | `이 프로젝트 표준 초기화해 줘.` | `AGENTS.md`, `CLAUDE.md`, `STATUS.md` |
@@ -66,11 +66,11 @@ python scripts/install_research_tools.py
 
 서지는 Crossref와 실제 출판사 페이지를 대조합니다([서지 검증](docs/metadata-verification.md)). `needs_review`/`verified`(확인 상태)와 `open`/`locked`(사람의 승인)는 별개이며, 잠긴 카드는 조용히 덮어쓰지 않습니다.
 
-## 검색: rch-search
+## 검색: db-research
 
 ```bash
-python scripts/rch_search.py doctor
-python scripts/rch_search.py all "teacher agency generative AI" "teacher autonomy chatbot"
+python scripts/db_research.py doctor
+python scripts/db_research.py all "teacher agency generative AI" "teacher autonomy chatbot"
 ```
 
 | 구역 | 읽는 것 |
@@ -120,9 +120,14 @@ python scripts/build_html_site.py --output wiki-site
 
 ## 릴리스 기록
 
+### v0.3.1
+
+- 검색 스킬 이름을 `db-research`로 바꿨습니다(v0.3.0의 `rch-search`). 설정 파일 `~/.rch/search.json`은 그대로입니다.
+- 설치기를 다시 실행하면 설치기가 만들었던 옛 스킬 폴더를 `~/.rch/retired/`로 옮깁니다.
+
 ### v0.3.0
 
-- 새 검색 도구 `rch-search`: 서버 없이 DB·연구 폴더·웹을 검색합니다. Knowledge Manager 연결 코드는 제거했습니다.
+- 새 검색 도구 `db-research`: 서버 없이 DB·연구 폴더·웹을 검색합니다. Knowledge Manager 연결 코드는 제거했습니다.
 - 설치기를 다시 만들었습니다: 네 스킬 선택 설치(Claude Code·Codex·GJC), DB 경로 자동 인식과 `AGENTS.md` 기록, 말로 설치하는 절차.
 - 빠져 있던 `project-init`, `project-literature` 스킬 원본을 포함했습니다.
 - `project-init` 기본값을 파일 3개로 줄였습니다.

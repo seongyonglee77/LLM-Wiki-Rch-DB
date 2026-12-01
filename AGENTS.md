@@ -18,11 +18,11 @@ This repository uses `km-config.json` with `publication_profile: public-summary-
 When the user asks you to set up this downloaded folder, do it for them. Do not hand them commands to type.
 
 1. Confirm this folder (it contains this file, `km-config.json` and `scripts/`) as the database. If it is inside a temporary or download folder, ask where it should live first.
-2. Check Python 3.10+. PDF ingest also needs Docling; rch-search and project-init need only Python.
-3. Ask, one short question at a time: which agents (Claude Code, Codex, GJC); which skills (`rch-search`, `project-init`, `project-literature`, `llm-wiki-ops`; the user may leave any out); the paper language and wiki language if unset; and an optional research folder to include in search. Warn that a research folder must not expose participant or student data.
+2. Check Python 3.10+. PDF ingest also needs Docling; db-research and project-init need only Python.
+3. Ask, one short question at a time: which agents (Claude Code, Codex, GJC); which skills (`db-research`, `project-init`, `project-literature`, `llm-wiki-ops`; the user may leave any out); the paper language and wiki language if unset; and an optional research folder to include in search. Warn that a research folder must not expose participant or student data.
 4. Preview: `python scripts/install_research_tools.py --clients <list> --skills <list> [--workspace "PHD=<folder>"]`. Summarize the planned writes.
 5. After the user agrees, repeat with `--apply`. The installer records this computer's database path in the “Local installation” block at the end of this file and in `~/.rch/search.json`.
-6. Verify with `python scripts/rch_search.py doctor` and report the database path, installed skills and anything skipped. Existing skills the installer did not create are never replaced without `--force`; ask before using it.
+6. Verify with `python scripts/db_research.py doctor` and report the database path, installed skills and anything skipped. Existing skills the installer did not create are never replaced without `--force`; ask before using it.
 
 If the user moves the folder, run steps 4–6 again from the new location with `--force`.
 
@@ -73,11 +73,11 @@ Every ingest, audit, correction, and refresh must resolve an exact `record_id` b
    and its skill are optional; never silently skip verification when unavailable.
 5. If local evidence is missing, say so. Do not invent citations, DOI values, results, or claims.
 
-From any folder, use the `rch-search` skill (`scripts/rch_search.py`). It is read-only, needs no server and ranks words rather than meaning: expand the question into several queries and re-rank candidates by reading their summaries. Search the web only when the user explicitly asks for external or current literature.
+From any folder, use the `db-research` skill (`scripts/db_research.py`). It is read-only, needs no server and ranks words rather than meaning: expand the question into several queries and re-rank candidates by reading their summaries. Search the web only when the user explicitly asks for external or current literature.
 
 ## Ingest Trigger
 
-This repository-local `llm-wiki-ops` skill handles DB ingest and maintenance when the agent is operating in this DB root. It is not a general search workflow; use `rch-search` for searching. A bare `ingest` request means every top-level PDF in this root's `inbox/`; if none exist, report that there is nothing to ingest and do not run an empty pipeline.
+This repository-local `llm-wiki-ops` skill handles DB ingest and maintenance when the agent is operating in this DB root. It is not a general search workflow; use `db-research` for searching. A bare `ingest` request means every top-level PDF in this root's `inbox/`; if none exist, report that there is nothing to ingest and do not run an empty pipeline.
 
 When the user says "ingest this file", "ingest all new PDFs in inbox", or equivalent natural language, run the complete workflow:
 

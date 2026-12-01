@@ -6,7 +6,7 @@ Read this when the user asks for web, external or latest literature. DB-only and
 
 | Need | Tool |
 |---|---|
-| A quick look, a few candidates | `rch_search.py web "<query>"` (Crossref, ERIC, OpenAlex; no key required, rate limits apply) |
+| A quick look, a few candidates | `db_research.py web "<query>"` (Crossref, ERIC, OpenAlex; no key required, rate limits apply) |
 | A thorough or ranked candidate list, Scopus, many queries, APA export | the `paper-search` skill, if installed. Read its `SKILL.md` and follow it; it keeps its own keys. Never open or print its `.env` |
 | Pages that have no API: publisher sites, calls for papers, special issues, reports | the `aside-browser` skill |
 

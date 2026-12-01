@@ -10,7 +10,7 @@ From the downloaded DB folder, the installer detects its location from the scrip
 python3 scripts/install_research_tools.py          # asks questions
 ```
 
-Or open the DB folder in your agent and ask it to set the folder up. It installs the chosen skills (`rch-search`, `project-init`, `project-literature`, `llm-wiki-ops`) for Claude Code, Codex or GJC, writes `~/.rch/search.json` and records the DB path in `AGENTS.md`. See `research-tools-setup.md`. No bot, email access or scheduler is installed.
+Or open the DB folder in your agent and ask it to set the folder up. It installs the chosen skills (`db-research`, `project-init`, `project-literature`, `llm-wiki-ops`) for Claude Code, Codex or GJC, writes `~/.rch/search.json` and records the DB path in `AGENTS.md`. See `research-tools-setup.md`. No bot, email access or scheduler is installed.
 
 In the intended project session say **“이 프로젝트 표준 초기화해 줘.”** The skill previews and executes:
 
@@ -53,9 +53,9 @@ Missing files only; no overwrite. Existing conflicting binding is an error. No m
 | User says | System action | Writes |
 |---|---|---|
 | 이 프로젝트 표준 초기화해 줘 | project-init preview, create missing | AGENTS.md, CLAUDE.md, STATUS.md |
-| 내 DB에서 X 찾아줘 | rch-search: several queries, then meaning re-ranking by the agent | None |
-| 내 다른 프로젝트·웹까지 찾아줘 | rch-search `all`; web only on request | None |
-| X를 찾아 후보 표에 기록해 줘 | rch-search then project-literature upsert/render | Project ledger + STATUS |
+| 내 DB에서 X 찾아줘 | db-research: several queries, then meaning re-ranking by the agent | None |
+| 내 다른 프로젝트·웹까지 찾아줘 | db-research `all`; web only on request | None |
+| X를 찾아 후보 표에 기록해 줘 | db-research then project-literature upsert/render | Project ledger + STATUS |
 | 후보 3,5를 채택하고 이유를 기록해 줘 | resolve IDs, user-authorized selection, regenerate Bib | Ledger/Bib/STATUS |
 | 후보 3을 원문 확인해서 citation packet 만들어 줘 | read canonical source, quote match, packet | Ledger/packet/STATUS |
 | 선택 문헌 Bib 갱신해 줘 | export_project_bib.py | references.bib + STATUS |
@@ -110,7 +110,7 @@ Repeated initialization is safe; literature upsert preserves non-target records.
 
 ## DB ↔ project links
 
-Projects link to canonical DB records; no copied source/card archive. `agenda/projects/` is optional operational reverse navigation, not automatic wiki content. A user-requested project backlink may be created there separately, with project root, research question, IDs, status summary and last check date. It is not searched by rch-search or included in wiki-site. Publication of a completed project's reusable synthesis into wiki/projects is a separate explicitly authorized DB operation, reviewed for privacy; no automatic manuscript import.
+Projects link to canonical DB records; no copied source/card archive. `agenda/projects/` is optional operational reverse navigation, not automatic wiki content. A user-requested project backlink may be created there separately, with project root, research question, IDs, status summary and last check date. It is not searched by db-research or included in wiki-site. Publication of a completed project's reusable synthesis into wiki/projects is a separate explicitly authorized DB operation, reviewed for privacy; no automatic manuscript import.
 
 ## Permissions and resume
 

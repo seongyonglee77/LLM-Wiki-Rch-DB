@@ -27,8 +27,10 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 MANAGED_BY = "llm-wiki-install_research_tools"
-ALL_SKILLS = ("rch-search", "project-init", "project-literature", "llm-wiki-ops")
+ALL_SKILLS = ("db-research", "project-init", "project-literature", "llm-wiki-ops")
 CLIENTS = ("claude", "codex", "gjc")
+# Skills that changed their name: new name -> former name.
+RENAMED = {"db-research": "rch-search"}
 BLOCK_BEGIN = "<!-- rch:local-install:begin -->"
 BLOCK_END = "<!-- rch:local-install:end -->"
 
@@ -67,7 +69,7 @@ def read(path: Path) -> str:
 
 
 def validate_db(db_root: Path) -> None:
-    for required in ("km-config.json", "registry", "scripts/rch_search.py", "templates/research-skills"):
+    for required in ("km-config.json", "registry", "scripts/db_research.py", "templates/research-skills"):
         if not (db_root / required).exists():
             raise InstallError(f"Not a complete llm-wiki folder (missing {required}): {db_root}")
 
@@ -154,6 +156,31 @@ def install_skill(
         write_file(folder / relative, content, apply, actions)
     binding = {"schema_version": SCHEMA_VERSION, "managed_by": MANAGED_BY, "db_root": db_text}
     write_file(folder / "binding.json", json.dumps(binding, indent=2) + "\n", apply, actions, keep_backup=False)
+
+
+def retire_former_skill(home: Path, client: str, name: str, apply: bool, actions: list[dict[str, str]]) -> None:
+    """Move a renamed skill this installer created out of the skill folders, so it is not listed twice."""
+    former = RENAMED.get(name)
+    if not former:
+        return
+    roots = {
+        "claude": [home / ".claude" / "skills"],
+        "codex": [home / ".codex" / "skills", home / ".agents" / "skills"],
+        "gjc": [home / ".gjc" / "agent" / "skills"],
+    }[client]
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for number, root in enumerate(roots):
+        folder = root / former
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        if not managed(folder):
+            actions.append({"action": f"left in place: {former} was not made by this installer", "path": str(folder)})
+            continue
+        target = home / ".rch" / "retired" / f"{client}-{number}-{former}-{stamp}"
+        actions.append({"action": f"retire renamed skill {former} -> {target}", "path": str(folder)})
+        if apply:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(folder), str(target))
 
 
 def write_search_config(
@@ -267,6 +294,7 @@ def install(
     for client in clients:
         for name in skills:
             install_skill(db_root, home, client, name, apply, force, actions)
+            retire_former_skill(home, client, name, apply, actions)
     config = write_search_config(home, db_root, checked, apply, force, actions)
     if record:
         record_in_agents(db_root, clients if skills else [], apply, actions)
@@ -309,7 +337,7 @@ def interactive(args: argparse.Namespace, home: Path, default_db: Path) -> int:
         print("Nothing was written.")
         return 0
     install(*plan, apply=True, force=args.force)
-    print("Done. Restart your coding agent, then ask it: 'run rch-search doctor'.")
+    print("Done. Restart your coding agent, then ask it: 'run db-research doctor'.")
     return 0
 
 

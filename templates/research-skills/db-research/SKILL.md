@@ -1,11 +1,11 @@
 ---
-name: rch-search
-description: Search my llm-wiki research DB, my other research project folders (research workspace) and, when asked, the web with paper-search and Aside, from any working directory. Use for “내 DB에서 찾아줘”, “DB 검색”, “문헌 찾아줘”, “다른 프로젝트에서 찾아줘”, “내 연구 폴더에서 찾아줘”, “웹까지 찾아줘”, “최신 논문 찾아줘”, literature search, or rch-search. The default search skill for the DB; needs no search server. Read-only.
+name: db-research
+description: Search my llm-wiki research DB, my other research project folders (research workspace) and, when asked, the web with paper-search and Aside, from any working directory. Use for “내 DB에서 찾아줘”, “DB 검색”, “문헌 찾아줘”, “다른 프로젝트에서 찾아줘”, “내 연구 폴더에서 찾아줘”, “웹까지 찾아줘”, “최신 논문 찾아줘”, literature search, or db-research. The default search skill for the DB; needs no search server. Read-only.
 ---
 
-# rch-search
+# db-research
 
-DB root: `{{DB_ROOT}}`. Search code: `{{DB_ROOT}}/scripts/rch_search.py` (Python 3.10+, standard library only). Use `python` on Windows and `python3` on WSL, Linux and macOS. Per-computer settings (DB, workspaces, projects): `~/.rch/search.json`. If the DB path above does not exist on this computer, run `doctor` and use the configured path; never guess another DB.
+DB root: `{{DB_ROOT}}`. Search code: `{{DB_ROOT}}/scripts/db_research.py` (Python 3.10+, standard library only). Use `python` on Windows and `python3` on WSL, Linux and macOS. Per-computer settings (DB, workspaces, projects): `~/.rch/search.json`. If the DB path above does not exist on this computer, run `doctor` and use the configured path; never guess another DB.
 
 ## Choose the zones
 
@@ -18,9 +18,9 @@ DB root: `{{DB_ROOT}}`. Search code: `{{DB_ROOT}}/scripts/rch_search.py` (Python
 | which DB, folders and engine are used | `doctor` |
 
 ```text
-python "{{DB_ROOT}}/scripts/rch_search.py" db "<query 1>" "<query 2>" "<query 3>" [--deep] [--sources]
-python "{{DB_ROOT}}/scripts/rch_search.py" projects "<query>" [--id PHD] [--files]
-python "{{DB_ROOT}}/scripts/rch_search.py" all "<query 1>" "<query 2>" [--files] [--web] [--since 2024]
+python "{{DB_ROOT}}/scripts/db_research.py" db "<query 1>" "<query 2>" "<query 3>" [--deep] [--sources]
+python "{{DB_ROOT}}/scripts/db_research.py" projects "<query>" [--id PHD] [--files]
+python "{{DB_ROOT}}/scripts/db_research.py" all "<query 1>" "<query 2>" [--files] [--web] [--since 2024]
 ```
 
 ## Search by meaning
@@ -49,7 +49,7 @@ The script ranks words, not meaning. You add the meaning step.
 - Add or change folders only when the user asks:
 
 ```text
-python "{{DB_ROOT}}/scripts/rch_search.py" register-project --id P-ALPHA --path "<project folder>"
+python "{{DB_ROOT}}/scripts/db_research.py" register-project --id P-ALPHA --path "<project folder>"
 ```
 
 Workspaces and extra `exclude` words are edited in `~/.rch/search.json`.

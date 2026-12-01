@@ -4,12 +4,12 @@
 Standard library only: no server, index file or model download. The same file runs on
 Windows, WSL/Linux and macOS and can be called by any coding agent.
 
-    rch_search.py doctor
-    rch_search.py db "teacher agency generative AI" "teacher autonomy chatbot"
-    rch_search.py projects "agency" [--id PHD] [--files]
-    rch_search.py all "teacher agency" [--web]
-    rch_search.py web "teacher agency generative AI" --limit 5
-    rch_search.py register-project --id P-ALPHA --path <folder>
+    db_research.py doctor
+    db_research.py db "teacher agency generative AI" "teacher autonomy chatbot"
+    db_research.py projects "agency" [--id PHD] [--files]
+    db_research.py all "teacher agency" [--web]
+    db_research.py web "teacher agency generative AI" --limit 5
+    db_research.py register-project --id P-ALPHA --path <folder>
 
 Ranking is lexical (BM25-style). It does not rank by meaning. Pass several wordings
 of one question as separate queries; their rankings are merged. The calling agent can
@@ -658,7 +658,7 @@ def write_config(path: Path, config: dict[str, Any]) -> None:
 # ---------------------------------------------------------------- web search
 
 def fetch_json(url: str, headers: dict[str, str] | None = None) -> Any:
-    request = urllib.request.Request(url, headers={"User-Agent": f"rch-search/{VERSION}", **(headers or {})})
+    request = urllib.request.Request(url, headers={"User-Agent": f"db-research/{VERSION}", **(headers or {})})
     with urllib.request.urlopen(request, timeout=25) as response:
         return json.loads(response.read().decode("utf-8"))
 
@@ -936,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(output, indent=2, ensure_ascii=False))
         return 0
     except SearchError as exc:
-        print(f"rch_search: {exc}", file=sys.stderr)
+        print(f"db_research: {exc}", file=sys.stderr)
         return 2
 
 

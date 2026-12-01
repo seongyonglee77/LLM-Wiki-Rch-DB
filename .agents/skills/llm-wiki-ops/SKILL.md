@@ -16,7 +16,7 @@ Use this local router for natural-language llm-wiki operations in this root.
 ## Intents
 
 - `ingest`: discover inbox PDFs, parse, validate, admit a provisional stem, summarize and finalize citation metadata plus descriptive title terms, rekey all paper artifacts to `YYYY_AuthorSurnames_DescriptiveTitleTerms`, then rebuild source/card/wiki, registry/indexes/refs.bib/QC and the final static `wiki-site/` presentation.
-- `search`: use the `rch-search` skill (or `scripts/rch_search.py db`); inspect indexes, wiki, cards, then parsed sources when evidence requires it. Do not reread PDFs merely to verify summary pages.
+- `search`: use the `db-research` skill (or `scripts/db_research.py db`); inspect indexes, wiki, cards, then parsed sources when evidence requires it. Do not reread PDFs merely to verify summary pages.
 - `summarize`: prepare a temporary token-efficient view with `scripts/prepare_summary_input.py <source>` (the canonical source is never modified), read that parsed Markdown once, and prepare paper-specific evidence. Do not reopen or send the PDF for summary/page verification. Use a source page marker when the Markdown provides one; otherwise leave `page` blank and use `verification: source_text` for an exact source-text match. Then run `scripts/fill_summary_cards.py <source> --evidence <json>` for that exact record.
 - `audit`: write metadata/link/citation audit reports without silently changing cards or bibliography entries.
 - `draft`: use project AGENTS, citation packets, project bibliography, and citation verification.

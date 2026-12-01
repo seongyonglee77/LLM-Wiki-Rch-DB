@@ -1,5 +1,13 @@
 # Technical change log
 
+## 2026-12-01: v0.3.1 search skill renamed to db-research
+
+- The search skill and script are now `db-research` and `scripts/db_research.py`
+  (v0.3.0 shipped them as `rch-search`). Search settings stay in
+  `~/.rch/search.json`.
+- Running the installer again moves a `rch-search` folder it created to
+  `~/.rch/retired/`, so the skill is not listed twice.
+
 ## 2026-12-01: v0.3.0 search, setup and quotation-based summaries
 
 This update ports reusable implementation and documentation only; no papers,

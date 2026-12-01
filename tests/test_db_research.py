@@ -8,10 +8,10 @@ from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("rch_search", ROOT / "scripts" / "rch_search.py")
+SPEC = importlib.util.spec_from_file_location("db_research", ROOT / "scripts" / "db_research.py")
 rch = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
-sys.modules["rch_search"] = rch
+sys.modules["db_research"] = rch
 SPEC.loader.exec_module(rch)
 
 
@@ -41,7 +41,7 @@ def make_db(base: Path) -> Path:
     return db
 
 
-class RchSearchTests(unittest.TestCase):
+class DbResearchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)

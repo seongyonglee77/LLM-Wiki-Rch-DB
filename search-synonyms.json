@@ -1,5 +1,5 @@
 {
-  "_comment": "Search synonyms used by scripts/rch_search.py. A query containing a key also searches the listed words. Add your own field's terms.",
+  "_comment": "Search synonyms used by scripts/db_research.py. A query containing a key also searches the listed words. Add your own field's terms.",
   "교사": ["teacher"],
   "예비교사": ["preservice", "pre-service", "teacher"],
   "교원": ["teacher"],

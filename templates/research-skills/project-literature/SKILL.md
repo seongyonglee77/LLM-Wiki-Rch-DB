@@ -1,6 +1,6 @@
 ---
 name: project-literature
-description: Record DB literature candidates in an initialized research project, verify source quotations, make citation packets, generate selected bibliography, or validate the evidence ledger. Use for “후보 표에 기록”, “원문 확인해서 citation packet”, “선택 문헌 Bib”, not simple read-only searches (use rch-search for those).
+description: Record DB literature candidates in an initialized research project, verify source quotations, make citation packets, generate selected bibliography, or validate the evidence ledger. Use for “후보 표에 기록”, “원문 확인해서 citation packet”, “선택 문헌 Bib”, not simple read-only searches (use db-research for those).
 ---
 
 # Project evidence operations
@@ -9,8 +9,8 @@ Bound DB: `{{DB_ROOT}}`. Read project AGENTS.md and STATUS.md first, plus PROJEC
 
 Route only the requested operation; never force outline/draft/ingest:
 
-- Search only: use rch-search, no project writes.
-- Find and record candidates: use rch-search, inspect actual cards/registry, propose rationale and argument roles; write candidate records via project_literature.py upsert. Selection remains candidate unless the user explicitly selected the records. User's “후보 3,5 채택” authorizes that selection; resolve those numbers to exact record_ids before writing.
+- Search only: use db-research, no project writes.
+- Find and record candidates: use db-research, inspect actual cards/registry, propose rationale and argument roles; write candidate records via project_literature.py upsert. Selection remains candidate unless the user explicitly selected the records. User's “후보 3,5 채택” authorizes that selection; resolve those numbers to exact record_ids before writing.
 - Verify/packet: inspect the record's canonical sources Markdown; quote exact text, preserve reliable source page markers only. Distinguish quotation match from page verification and from support for the proposed interpretation. No page marker means blank locator/manual review, not a fabricated page. Use upsert then packet. On missing evidence, write the uncertainty, not a verified claim.
 - Bibliography: run export_project_bib.py; only selected keys from the DB refs.bib. Never invent or manually edit generated Bib entries.
 - Validate: project_literature.py validate; verify_draft_citations.py for a requested Markdown draft. Deterministic checks do not replace human evaluation of argument support.

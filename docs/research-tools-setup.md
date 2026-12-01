@@ -17,8 +17,8 @@ python3 "<DB>/scripts/install_research_tools.py" --apply               # write
 | Option | Meaning |
 |---|---|
 | `--clients claude,codex,gjc` | Default: the agents found on this computer |
-| `--skills rch-search,project-init,project-literature,llm-wiki-ops` | Default: all four. Leave out what you do not want; `none` installs no skill |
-| `--workspace PHD=<folder>` | A research folder that `rch-search` may search (repeatable) |
+| `--skills db-research,project-init,project-literature,llm-wiki-ops` | Default: all four. Leave out what you do not want; `none` installs no skill |
+| `--workspace PHD=<folder>` | A research folder that `db-research` may search (repeatable) |
 | `--db-root <folder>` | Default: the folder containing the script |
 | `--force` | Replace a skill or search config this installer did not create; a backup is kept |
 | `--no-record` | Do not write the local path into `AGENTS.md` |
@@ -36,19 +36,19 @@ python3 "<DB>/scripts/install_research_tools.py" --apply               # write
 
 Each installed skill gets the database path in its text and a `binding.json`. Nothing else is installed: no server, bot, scheduler, credentials or Python packages.
 
-Install once in each operating system. Windows and WSL can point to the same synced database with their own paths. Restart or reload the agent, then ask it to run `rch-search doctor`. The installer can show that files were written; it cannot prove that every app has reloaded its skill list.
+Install once in each operating system. Windows and WSL can point to the same synced database with their own paths. Restart or reload the agent, then ask it to run `db-research doctor`. The installer can show that files were written; it cannot prove that every app has reloaded its skill list.
 
 If you move the database, run the installer again from the new folder with `--force`.
 
-## rch-search
+## db-research
 
 ```sh
-python3 "<DB>/scripts/rch_search.py" doctor
-python3 "<DB>/scripts/rch_search.py" db "<query 1>" "<query 2>" [--deep] [--sources]
-python3 "<DB>/scripts/rch_search.py" projects "<query>" [--id PHD] [--files]
-python3 "<DB>/scripts/rch_search.py" all "<query>" [--web] [--since 2024]
-python3 "<DB>/scripts/rch_search.py" web "<query>" [--providers crossref,eric,openalex,semantic_scholar]
-python3 "<DB>/scripts/rch_search.py" register-project --id P-ALPHA --path "<project>"
+python3 "<DB>/scripts/db_research.py" doctor
+python3 "<DB>/scripts/db_research.py" db "<query 1>" "<query 2>" [--deep] [--sources]
+python3 "<DB>/scripts/db_research.py" projects "<query>" [--id PHD] [--files]
+python3 "<DB>/scripts/db_research.py" all "<query>" [--web] [--since 2024]
+python3 "<DB>/scripts/db_research.py" web "<query>" [--providers crossref,eric,openalex,semantic_scholar]
+python3 "<DB>/scripts/db_research.py" register-project --id P-ALPHA --path "<project>"
 ```
 
 `~/.rch/search.json`:
@@ -109,7 +109,7 @@ python3 "<DB>/scripts/export_project_bib.py" --project "<project>"
 ## Checks after setup
 
 ```sh
-python3 "<DB>/scripts/rch_search.py" doctor
+python3 "<DB>/scripts/db_research.py" doctor
 python3 "<DB>/scripts/project_init.py" --project /tmp/llm-wiki-project-preview
 python3 -m pytest "<DB>/tests"
 ```
