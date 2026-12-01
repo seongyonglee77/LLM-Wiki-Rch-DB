@@ -34,6 +34,7 @@ summary:
   level: "deep" # quick | structured | deep
   status: "unsummarized" # unsummarized | summarized | needs_review
   structure_policy: "source_structure" # empirical_sections | source_structure | selective_sections
+  source_coverage: "" # what was actually read, e.g. "full text pp. 1-9; figures not parsed"
 
 provenance:
   pdf_path: "papers/"
@@ -65,6 +66,8 @@ related:
 
 ## Bibliographic Metadata
 
+- Source coverage:
+
 ## One-sentence Summary
 
 ## Keywords
@@ -84,6 +87,12 @@ related:
 # Deep Summary
 
 > A card may be marked `summary.status: summarized` only through `scripts/fill_summary_cards.py` with per-paper evidence JSON. Every substantive claim must have an exact direct quotation. Add a positive page number only when the parsed source provides a reliable page marker; otherwise leave it blank, use `source_text`, and require manual page review. Do not invent quotations or page numbers or reopen the PDF solely for summary page verification.
+
+### Quotation rule (mandatory)
+
+**The Deep Summary is built on direct quotations.** Besides the claim sections, these five items each need at least one exact quotation checked against the parsed source: **Gaps & Research Questions, Theoretical Framework, Methodology (Method Evidence), Limitations, Conclusion**. Only when the source offers no quotable passage may an item say `No direct quotation:` with the reason. Paraphrase never replaces the quotation.
+
+Evidence JSON: `detail_quotes.<item>` is a list of `{"quote", "page", "verification"}` or `{"no_quote_reason"}`; `source_coverage` is one line; `critical_notes` holds 1-5 short lines.
 
 ### Deep-summary extraction standard (mandatory)
 
@@ -167,6 +176,10 @@ Explain how the authors interpret the findings or argument, what contribution an
 ## Limitations
 
 ## Future Work
+
+## Critical Notes
+
+> The reader's assessment, not the authors' claims (1-5 short lines): what this paper **cannot** be cited for, and the main caveat about its design or evidence. Do not cite this section as the paper.
 
 ## Relevance to My Study
 

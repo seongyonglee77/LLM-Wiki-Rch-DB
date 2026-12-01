@@ -1,135 +1,99 @@
-# Research Tools Setup
+# Research tools setup
 
-This document describes the live helper tooling for this llm-wiki DB. It is intentionally generic: replace `<downloaded DB>` with the folder that contains this repository.
+How to install and check the helper skills of a downloaded llm-wiki database. `<DB>` is the folder that contains this repository.
 
-## What Is Installed
+## Easiest way: ask your agent
 
-The installer manages four research skills and an optional bounded research-agent root:
+Open `<DB>` in Claude Code or Codex and say `Set up this folder for me` (`이 폴더를 설치해 줘`). The agent follows “Setup requests” in `AGENTS.md`.
 
-- `project-init`: initialize one active project from `templates/phd-project/`.
-- `project-literature`: record candidate/selected/excluded literature, verify source quotations, render human Markdown, create citation packets, and export selected BibTeX.
-- `km-search`: search the bound DB with GraphRAG/CLI/MCP/text fallback while keeping the corpus read-only and scoped.
-- `llm-wiki-ops`: DB-root-only PDF ingest, summary finalization, rebuild, and QC workflow; not a substitute for project KM search.
-- `research-agents`: optional root with `rch-db` and `rch-projects` roles. These folders are for reports, candidates, and briefings only. No bots, credentials, MCP server, or scheduler is installed by this script.
-
-The DB root is detected from `scripts/install_research_tools.py` by default, so a clean clone works without personal paths.
-
-## Install Commands
-
-### Ingest verification and optional Aside
-
-The Crossref client uses Python's standard library and requires no extra package.
-See [metadata verification](metadata-verification.md) for the required independent
-publisher-page check. Use your agent's available browser or a human-inspected page.
-Aside Browser and the `aside-browser` skill are optional alternatives; install them
-only if you choose Aside, following the current instructions at
-[Aside](https://aside.com/). When installed, run `aside guide` and follow the
-installed skill before browsing. This repository does not automatically install,
-log in to, or start Aside. No personal browser profile or path is bundled.
-
-Copy `.env.example` to an ignored local `.env` if endpoint overrides are needed.
-Supported values include `CROSSREF_BASE_URL`, `OPENALEX_BASE_URL`, and optional
-`CROSSREF_MAILTO`. Process environment overrides `.env`, which overrides public
-defaults. Configuring the OpenAlex endpoint does not enable an OpenAlex query.
-
-Preview only:
+## Installer
 
 ```sh
-cd "<downloaded DB>"
-python3 scripts/install_research_tools.py
+python3 "<DB>/scripts/install_research_tools.py"                       # asks questions in a terminal
+python3 "<DB>/scripts/install_research_tools.py" --yes-preview         # preview, no questions
+python3 "<DB>/scripts/install_research_tools.py" --apply               # write
 ```
 
-Windows native:
+| Option | Meaning |
+|---|---|
+| `--clients claude,codex,gjc` | Default: the agents found on this computer |
+| `--skills rch-search,project-init,project-literature,llm-wiki-ops` | Default: all four. Leave out what you do not want; `none` installs no skill |
+| `--workspace PHD=<folder>` | A research folder that `rch-search` may search (repeatable) |
+| `--db-root <folder>` | Default: the folder containing the script |
+| `--force` | Replace a skill or search config this installer did not create; a backup is kept |
+| `--no-record` | Do not write the local path into `AGENTS.md` |
+| `--apply` | Write. Without it only a preview is printed |
 
-```powershell
-cd "<downloaded DB>"
-py -3 scripts\install_research_tools.py --apply --fetch-km --path-style windows
-```
+### What it writes
 
-WSL/Linux:
+| Target | Content |
+|---|---|
+| Claude Code | `~/.claude/skills/<name>/` |
+| Codex | `~/.agents/skills/<name>/`; an existing `~/.codex/skills/<name>/` is updated in place so a skill never appears twice |
+| GJC | `~/.gjc/agent/skills/<name>/` |
+| Search settings | `~/.rch/search.json` (one per computer, shared by all agents) |
+| `<DB>/AGENTS.md` | the “Local installation” block, one line per operating system |
+
+Each installed skill gets the database path in its text and a `binding.json`. Nothing else is installed: no server, bot, scheduler, credentials or Python packages.
+
+Install once in each operating system. Windows and WSL can point to the same synced database with their own paths. Restart or reload the agent, then ask it to run `rch-search doctor`. The installer can show that files were written; it cannot prove that every app has reloaded its skill list.
+
+If you move the database, run the installer again from the new folder with `--force`.
+
+## rch-search
 
 ```sh
-cd "<downloaded DB>"
-python3 scripts/install_research_tools.py --apply --fetch-km --path-style native
+python3 "<DB>/scripts/rch_search.py" doctor
+python3 "<DB>/scripts/rch_search.py" db "<query 1>" "<query 2>" [--deep] [--sources]
+python3 "<DB>/scripts/rch_search.py" projects "<query>" [--id PHD] [--files]
+python3 "<DB>/scripts/rch_search.py" all "<query>" [--web] [--since 2024]
+python3 "<DB>/scripts/rch_search.py" web "<query>" [--providers crossref,eric,openalex,semantic_scholar]
+python3 "<DB>/scripts/rch_search.py" register-project --id P-ALPHA --path "<project>"
 ```
 
-macOS:
+`~/.rch/search.json`:
 
-```sh
-cd "<downloaded DB>"
-python3 scripts/install_research_tools.py --apply --fetch-km --path-style native
+```json
+{
+  "db_root": "/path/to/llm-wiki",
+  "workspaces": [{"id": "PHD", "path": "/path/to/research"}],
+  "projects": [{"id": "P-ALPHA", "path": "/path/to/one/project"}],
+  "project_files": ["AGENTS.md", "STATUS.md", "PROJECT.md", "literature-evidence.json"],
+  "exclude": ["archive"]
+}
 ```
 
-`--fetch-km` clones or reuses Knowledge Manager under `~/.local/share/llm-wiki/knowledge-manager` by default, outside cloud-synced folders. This does not mean every upstream Knowledge Manager feature is installed, nor that GraphRAG has been built or proven available.
+- The engine is a built-in lexical ranker (BM25-style) with rank fusion over several queries. It is not semantic search.
+- `search-synonyms.json` in the database adds translations and synonyms.
+- Workspace search reads Markdown only. It skips tooling folders, names that suggest data, interviews, participants, students or personal material, transcript-like text, cloud-only placeholder files, files over 1 MB and folders containing `.rch-ignore`. `exclude` adds your own words. These are heuristics; keep sensitive material outside searched folders.
+- External APIs may rate-limit without keys (`OPENALEX_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`). `source_status` reports failures.
+- The skill can use a separately installed `paper-search` skill and `aside-browser` skill for deeper discovery and publisher checks. They are not part of this repository.
 
-Use repeated `--skills-dir` flags for multiple clients. Example shape:
+## Ingest requirements
 
-```sh
-python3 scripts/install_research_tools.py --apply --fetch-km \
-  --skills-dir "$HOME/.codex/skills" \
-  --skills-dir "$HOME/.gjc/agent/skills"
-```
+PDF ingest needs PyYAML and Docling in an environment **outside** cloud-synced folders; each operating system needs its own. The mandatory publisher check uses an available browser; Aside is optional. See `docs/metadata-verification.md`.
 
-For Windows-side clients, pass the corresponding native Windows skill directory from PowerShell. Use `--path-style windows` when the generated `SKILL.md` and `binding.json` should display Windows paths.
+## Project initialization
 
-## Research Agents Root
-
-By default, the installer creates a sibling `research-agents` folder next to the DB. You can choose a different location:
-
-```sh
-python3 scripts/install_research_tools.py --apply \
-  --agents-root "<research-agents>" \
-  --phd-root "<PhD root>"
-```
-
-Current intended structure:
-
-```text
-research-agents/
-├── AGENTS.md
-├── rch-db/
-│   ├── AGENTS.md
-│   ├── config.json
-│   ├── reports/
-│   ├── candidates/
-│   └── briefings/
-└── rch-projects/
-    ├── AGENTS.md
-    ├── config.json
-    ├── reports/
-    ├── candidates/
-    └── briefings/
-```
-
-`rch-db` is DB-only. `rch-projects` may read PhD `PROJECT.md` and `STATUS.md` only after projects are explicitly allowlisted in its config. Do not put a new `agents/` folder inside the DB.
-
-## Project Initialization
-
-From a project session, ask naturally:
-
-```text
-이 프로젝트 표준 초기화해 줘.
-```
-
-The skill runs a preview and then applies the safe creation step:
+From a project session say `Initialize this project with the standard template` (`이 프로젝트 표준 초기화해 줘`).
 
 ```sh
 python3 "<DB>/scripts/project_init.py" --project "<project>"
 python3 "<DB>/scripts/project_init.py" --project "<project>" --apply
 ```
 
-Useful options:
+| Option | Result |
+|---|---|
+| (default) | only `AGENTS.md`, `CLAUDE.md`, `STATUS.md`; no folders |
+| `--literature` | also `project-config.json`, required by the literature tools |
+| `--full` | the complete set plus `citation-packets/`, `drafts/`, `outlines/` |
+| `--folder <name>` | an extra folder (repeatable) |
 
-- `--project`: target project; defaults to current directory.
-- `--db-root`: llm-wiki DB root; defaults to the script's parent DB.
-- `--folder`: additional project folder to create; repeatable.
-- `--apply`: create missing files and directories. Without it, JSON preview only.
+The generated `AGENTS.md` records the database path. Existing files are preserved, conflicting bindings are refused, and targets inside the database are rejected.
 
-The initializer preserves existing files, refuses conflicting bindings, and rejects project roots inside the DB.
+## Project literature commands
 
-## Project Literature Commands
-
-Canonical state lives in `literature-evidence.json`. `literature-evidence.md`, `citation-packets/`, and `references.bib` are generated views.
+`literature-evidence.json` is the canonical record. `literature-evidence.md`, `citation-packets/` and `references.bib` are generated.
 
 ```sh
 python3 "<DB>/scripts/project_literature.py" --project "<project>" validate
@@ -140,49 +104,20 @@ python3 "<DB>/scripts/project_literature.py" --project "<project>" packet --reco
 python3 "<DB>/scripts/export_project_bib.py" --project "<project>"
 ```
 
-`--approve-selection` is required for records marked `selected`. This separates recording candidates from adopting literature for the project.
+`--approve-selection` is required for records marked `selected`. Evidence states are `source_text` (exact quote in the parsed source), `page_verified` (quote under a matching page marker) and `unverified`. These checks do not prove that a quote supports a claim.
 
-Evidence states:
-
-- `source_text`: exact quote exists in the canonical source Markdown.
-- `page_verified`: quote exists under a matching page marker section.
-- `unverified`: record the uncertainty rather than fabricating proof.
-
-These checks do not prove semantic support for the research claim; the interpretation still needs scholarly review.
-
-## KM Search Bridge
-
-The KM adapter is read-only unless another project skill is explicitly invoked after retrieval.
+## Checks after setup
 
 ```sh
-python3 "<DB>/scripts/km_search_bridge.py" context
-python3 "<DB>/scripts/km_search_bridge.py" rag --query "<query>" [--deep]
-python3 "<DB>/scripts/km_search_bridge.py" text --query "<query>" [--deep] [--sources]
+python3 "<DB>/scripts/rch_search.py" doctor
+python3 "<DB>/scripts/project_init.py" --project /tmp/llm-wiki-project-preview
+python3 -m pytest "<DB>/tests"
 ```
 
-Engine order is GraphRAG, Obsidian CLI, Obsidian MCP, then restricted text fallback. Reading priority is a separate axis: `indexes/`, `wiki/`, `cards/`, then `sources/` only when evidence verification is needed.
+## What is not claimed
 
-GraphRAG results are usable only when the bridge proves the note belongs to this DB corpus. Foreign or unproven RAG notes are rejected and fallback is required. Do not claim GraphRAG availability until an actual verified result has been observed.
-
-## Post-Install Validation
-
-Run targeted checks after setup:
-
-```sh
-python3 scripts/project_init.py --project /tmp/llm-wiki-project-preview
-python3 scripts/km_search_bridge.py context
-python3 -m pytest tests/test_project_init.py tests/test_project_literature.py tests/test_install_research_tools.py tests/test_km_search_bridge.py
-```
-
-If `pytest` is unavailable in the current runtime, use the project's approved Python environment outside OneDrive. Do not create `.venv`, package caches, model caches, or dependency folders inside this DB.
-
-After installing skills for Codex/GJC/AGY, restart or reload the app/session and verify the skill is discovered. The installer can prove files were written; it cannot prove every app UI has refreshed its skill catalog.
-
-## Important Non-Claims
-
-- No app UI end-to-end skill execution is claimed until tested in that app session.
-- No Discord bot, MCP server, OAuth connection, scheduler, or daemon is installed by this script.
-- No GraphRAG index is automatically built by this script.
-- No upstream Knowledge Manager feature outside the bound adapter is automatically safe for this DB.
-- No external web or scholarly search is used unless the user explicitly requests it.
-- No DB canonical files are edited from a project-scoped literature operation.
+- No agent app is tested end to end by the installer.
+- No Discord or Telegram bot, MCP server, OAuth connection, scheduler or daemon is installed.
+- No semantic index is built.
+- External search happens only when the user asks.
+- Project-side tools never edit the database's canonical files.

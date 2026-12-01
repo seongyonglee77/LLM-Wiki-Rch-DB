@@ -167,7 +167,7 @@ Canonical new-ingest stem and filename format:
 YYYY_Author_ShortTitle
 ```
 
-The canonical PDF filename is `YYYY_Author_ShortTitle.pdf`; source, card, wiki, registry, and bibliography records reuse the same `stem`. `ShortTitle` is at most three content words. Include up to the first three detected author surnames in the author component. If year, author, and short-title collide, append a deterministic suffix to the author component, for example `2024_Lee_AI_Teacher_Agency`, `2024_Lee-a_AI_Teacher_Agency`, then `2024_Lee-b_AI_Teacher_Agency`.
+The canonical PDF filename is `YYYY_AuthorSurnames_DescriptiveTitleTerms.pdf`; source, card, wiki, registry, and bibliography records reuse the same `stem`. Include up to three author surnames and 2-3 descriptive terms selected across the complete title (a hyphenated phrase counts as one term). Exclude generic academic and field wording; never take the first three title words by position. Final summary evidence must supply the title terms, and YAML persists them in `filename_status.keywords` with policy `descriptive-v2`. Resolve a collision by selecting alternate title terms first. Stop for identity review if a distinct descriptive stem cannot be produced.
 
 ### 3.3 Paper-scoped maintenance and isolation
 
@@ -200,12 +200,13 @@ The LLM must interpret this as the complete workflow below. The user must not ne
 discover inbox PDFs
   -> identify duplicate / already processed files
   -> extract text with Docling
-  -> save source Markdown and provenance
+  -> save provisional source Markdown and provenance
   -> validate PDF and extracted text
-  -> derive canonical YYYY_Author_ShortTitle stem from parsed source metadata
-  -> rename parsed source to sources/{canonical-stem}.md
-  -> move valid PDF to papers/{canonical-stem}.pdf
-  -> create detailed card from templates/template-paper-summary.md
+  -> query Crossref and save admission evidence
+  -> summarize source and finalize title, every author, citation year, and title terms
+  -> inspect publisher citation/status page and compare finalized metadata
+  -> derive canonical stem and rekey PDF, source, card, wiki, and parse manifest
+  -> create/update detailed card from templates/template-paper-summary.md
   -> create paper wiki node and synthesis links
   -> rebuild registry and indexes
   -> regenerate refs.bib
@@ -215,7 +216,7 @@ discover inbox PDFs
 
 The workflow is idempotent. Repeating it must not create a second record for the same DOI, file hash, or stable stem. Failed files remain in `inbox/` with a log entry and are not silently moved.
 
-Filename normalization happens after parsing and before card creation. The parser may create a provisional `sources/{provisional-stem}.md`, but ingest must then derive the canonical stem from already extracted source metadata near the beginning of the parsed source, rename the source, move the PDF under the same stem, and pass that canonical source path to card/wiki generation. This must not trigger a second full-document LLM read. LLM judgment is reserved for the later summary-writing stage, where the active agent reads the canonical parsed source and writes the detailed card.
+Filename normalization has an admission stage and a finalization stage. Parsing may create a provisional `sources/{provisional-stem}.md`. Keep it provisional while the source-grounded summary and publisher metadata are finalized. Before completion, require a real title, four-digit citation year, every author by name, and 2-3 descriptive title terms from the complete title. `fill_summary_cards.py` then rekeys the PDF, source, card, wiki, and parse manifest and writes the canonical filename marker and terms. This must not trigger a second full-document LLM read. QC flags provisional records even before summary work begins and checks canonical names, layer paths, record IDs, and card/source bibliographic consistency.
 
 Do not use `ingest_batch.py` as a harmless no-op validation unless `inbox/` has first been inspected and confirmed empty. `ingest_batch.py` is an ingest command and may move admitted PDFs from `inbox/` to `papers/`. For setup validation that must not ingest anything, run registry, index, bibliography, and QC builders directly.
 
@@ -535,9 +536,9 @@ Create scripts under `scripts/`. The PRD does not prescribe implementation langu
 
 - Input: `${ROOT}/inbox/*.pdf`.
 - Output: admitted PDFs in `papers/`, sources, cards, wiki nodes, manifest, logs, and QC updates.
-- Must parse first, then normalize the filename/stem from parsed metadata before card creation.
-- Must use `YYYY_Author_ShortTitle` for newly admitted PDFs and all downstream Markdown layers; `ShortTitle` is at most three words and author names include up to the first three detected surnames.
-- Must handle same-year/same-author/same-short-title collisions by suffixing the author component deterministically, for example `2024_Lee_AI_Teacher_Agency`, `2024_Lee-a_AI_Teacher_Agency`, `2024_Lee-b_AI_Teacher_Agency`.
+- Must use a provisional name during extraction, then finalize only after full title, every named author, four-digit citation year, publisher check, and 2-3 descriptive title terms are ready.
+- Must use `YYYY_AuthorSurnames_DescriptiveTitleTerms` across all paper layers, persist `filename_status.state: canonical`, policy `descriptive-v2`, and title terms, and reject placeholders or `et al.`.
+- Must choose alternate descriptive title terms for collisions; stop for identity review if a distinct name cannot be made. QC flags every provisional record and mismatches across source/PDF/card/wiki names, record IDs, and bibliographic fields.
 - Must avoid duplicate token spend by reusing the parsed source text for filename normalization rather than asking an LLM to read the full PDF again.
 - Must detect duplicate hash, DOI, and citation key conflicts.
 - Must continue processing independent files while classifying failures.
@@ -837,7 +838,7 @@ The implementation is complete only when all of the following pass:
 4. The result contains matching PDF, source, card, wiki, registry, index, bibliography, and QC records.
 5. Batch ingest processes all inbox files and classifies every file.
 6. Re-running ingest does not duplicate records.
-6a. New ingest normalizes filenames after parsing into `YYYY_Author_ShortTitle.pdf`, uses the same canonical stem for source/card/wiki/registry/bibliography, and resolves collisions with author suffixes such as `Lee-a` and `Lee-b`.
+6a. New ingest keeps provisional names until summary metadata is finalized, then applies `YYYY_AuthorSurnames_DescriptiveTitleTerms.pdf` to every paper layer. QC flags provisional names and checks metadata-derived stems, paths, and record IDs.
 7. A card edit regenerates registry, indexes, `refs.bib`, and QC.
 8. `open` metadata is audited but not silently locked; `locked` metadata is never silently overwritten.
 9. Crossref/OpenAlex disagreement is visible in the audit report.

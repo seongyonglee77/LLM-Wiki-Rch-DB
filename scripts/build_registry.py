@@ -24,6 +24,7 @@ def registry_row(root: Path, card: Path) -> dict:
         "citation_key": data.get("citation_key", ""),
         "doi": data.get("doi", ""),
         "metadata_status": data.get("metadata_status", "open"),
+        "filename_status": data.get("filename_status", {}),
         "publication_stage": data.get("publication_stage", ""),
         "metadata_verification": data.get("metadata_verification", {}),
         "provenance": data.get("provenance", {}),

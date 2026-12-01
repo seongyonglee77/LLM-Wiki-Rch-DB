@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from llm_wiki_common import add_root_arg, read_yaml_md, slugify, write_yaml_md
+from filename_normalizer import valid_filename_keywords
 from rekey_record import rekey_record
 from synthesis_map import related_metadata, render_links
 from verify_metadata import normalize_doi, save_report, validate_publisher_check, verification_result
@@ -35,6 +36,16 @@ REQUIRED_DETAIL_FIELDS = (
     "literature_use",
     "citation_notes",
 )
+# Deep Summary is quotation-based: each of these needs a verified direct quotation,
+# or a stated reason why the source offers none.
+QUOTED_DETAIL_FIELDS = (
+    "gaps_and_research_questions",
+    "theoretical_framework",
+    "methodology",
+    "limitations",
+    "conclusion",
+)
+MAX_CRITICAL_NOTES = 5
 PAGE_MARKER = re.compile(r"<!--\s*page:\s*(\d+)\s*-->", re.I)
 
 
@@ -72,6 +83,75 @@ def canonical_heading(heading: str) -> str:
     if normalized in {"discussion & implications", "discussion/conclusion", "discussion and conclusion"}:
         return "Discussion"
     return heading.strip()
+
+
+def validate_quote(item: Any, label: str, source_body: str, pages: dict[int, str]) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise ValueError(f"{label} must be an object with quote, page and verification")
+    quote = require_string(item.get("quote"), f"quote in {label}")
+    page, verification = item.get("page"), item.get("verification")
+    if page in (None, ""):
+        page = None
+    elif not isinstance(page, int) or page < 1:
+        raise ValueError(f"{label} must have a positive integer page or a blank page")
+    if verification not in {"source_page", "source_text"}:
+        raise ValueError(f"{label} verification must be source_page or source_text")
+    if verification == "source_text" and page is not None:
+        raise ValueError(f"{label} with source_text verification must leave page blank")
+    if normalise(quote) not in normalise(source_body):
+        raise ValueError(f"Quote in {label} was not found in the parsed source")
+    if verification == "source_page":
+        if page is None:
+            raise ValueError(f"{label} with source_page verification must declare a page")
+        if page not in pages:
+            raise ValueError(f"{label} declares source page {page}, but that page is unavailable")
+        if normalise(quote) not in normalise(pages[page]):
+            raise ValueError(f"Quote in {label} was not found on source page {page}")
+    return {"quote": quote, "page": page, "verification": verification}
+
+
+def validate_detail_quotes(evidence: dict[str, Any], source_body: str) -> dict[str, dict[str, Any]]:
+    provided = evidence.get("detail_quotes")
+    if not isinstance(provided, dict):
+        raise ValueError(f"detail_quotes is required for: {', '.join(QUOTED_DETAIL_FIELDS)}")
+    pages = source_pages(source_body)
+    result: dict[str, dict[str, Any]] = {}
+    for field in QUOTED_DETAIL_FIELDS:
+        value = provided.get(field)
+        if isinstance(value, list) and value:
+            quotes = [validate_quote(item, f"detail_quotes.{field}", source_body, pages) for item in value]
+            result[field] = {"quotes": quotes, "reason": ""}
+        elif isinstance(value, dict) and str(value.get("no_quote_reason", "")).strip():
+            result[field] = {"quotes": [], "reason": str(value["no_quote_reason"]).strip()}
+        else:
+            raise ValueError(
+                f"detail_quotes.{field} needs a direct quotation list, or {{\"no_quote_reason\": \"...\"}} "
+                "when the source offers no quotable passage"
+            )
+    return result
+
+
+def validate_critical_notes(value: Any) -> list[str]:
+    if (
+        not isinstance(value, list)
+        or not 1 <= len(value) <= MAX_CRITICAL_NOTES
+        or not all(isinstance(item, str) and item.strip() for item in value)
+    ):
+        raise ValueError(
+            f"critical_notes must be a list of 1-{MAX_CRITICAL_NOTES} short strings "
+            "(what the paper cannot be cited for, and the main caveats)"
+        )
+    return [item.strip() for item in value]
+
+
+def render_quotes(entry: dict[str, Any]) -> str:
+    if not entry["quotes"]:
+        return f"- No direct quotation: {entry['reason']}"
+    lines = []
+    for item in entry["quotes"]:
+        locator = f"p. {item['page']}; source_page-verified" if item["page"] is not None else "page unavailable; source-text-verified"
+        lines.append(f"- Evidence: \"{item['quote']}\" ({locator})")
+    return "\n".join(lines)
 
 
 def validate_claim(claim: dict[str, Any], source_body: str, pages: dict[int, str]) -> dict[str, Any]:
@@ -156,7 +236,15 @@ def render_section(section: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip()
 
 
-def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], sections: list[dict[str, Any]]) -> str:
+def build_body(
+    root: Path,
+    data: dict[str, Any],
+    evidence: dict[str, Any],
+    sections: list[dict[str, Any]],
+    quoted: dict[str, dict[str, Any]],
+    notes: list[str],
+    coverage: str,
+) -> str:
     keywords = evidence.get("keywords", [])
     if not isinstance(keywords, list):
         raise ValueError("keywords must be a list")
@@ -168,6 +256,8 @@ def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], secti
         field: require_detail(evidence.get(field), field)
         for field in REQUIRED_DETAIL_FIELDS
     }
+    evidence_for = {field: render_quotes(entry) for field, entry in quoted.items()}
+    critical = "\n".join(f"- {note}" for note in notes)
     claims = lambda heading: " ".join(item["claim"] for section in sections if section["heading"] == heading for item in section["claims"])
     return f'''# Quick Card
 
@@ -176,6 +266,7 @@ def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], secti
 - Authors: {"; ".join(data.get("authors", []))}
 - Year: {data.get("year", "")}
 - Design: {data.get("research_design", "")}
+- Source coverage: {coverage}
 
 ## One-sentence Summary
 
@@ -219,9 +310,13 @@ def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], secti
 
 {detail_fields['gaps_and_research_questions']}
 
+{evidence_for['gaps_and_research_questions']}
+
 ## Theoretical Framework
 
 {detail_fields['theoretical_framework']}
+
+{evidence_for['theoretical_framework']}
 
 ## Methodology
 
@@ -245,6 +340,10 @@ def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], secti
 
 {detail_fields['method_analysis_methods']}
 
+### Method Evidence
+
+{evidence_for['methodology']}
+
 {"\n\n".join(render_section(section) for section in sections)}
 
 ## Unique Contributions
@@ -259,9 +358,19 @@ def build_body(root: Path, data: dict[str, Any], evidence: dict[str, Any], secti
 
 {limitations}
 
+{evidence_for['limitations']}
+
 ## Conclusion
 
 {detail_fields['conclusion']}
+
+{evidence_for['conclusion']}
+
+## Critical Notes
+
+> The reader's assessment, not the authors' claims. Do not cite this section as the paper.
+
+{critical}
 
 ## Relevance to My Study
 
@@ -309,11 +418,23 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
     if evidence.get("record_id") and evidence["record_id"] != record_id:
         raise ValueError("evidence record_id does not match the source record_id")
     sections = validate_evidence(evidence, source_body)
+    quoted = validate_detail_quotes(evidence, source_body)
+    critical_notes = validate_critical_notes(evidence.get("critical_notes"))
+    coverage = require_string(evidence.get("source_coverage"), "source_coverage")
+    # Surface a missing publisher handoff directly before filename checks can
+    # mask it; no summary write or rekey may happen without publisher evidence.
+    publisher_check = validate_publisher_check(evidence.get("publisher_verification"), evidence)
     final_title = require_string(evidence.get("title"), "title")
     final_design = require_string(evidence.get("research_design"), "research_design")
     final_authors = evidence.get("authors", [])
     if not isinstance(final_authors, list) or not final_authors:
         raise ValueError("authors must be a non-empty list")
+    if any(not str(author).strip() or str(author).strip().casefold().replace(".", "") in {"et al", "unknown", "last name first name"} for author in final_authors):
+        raise ValueError("authors must list every author by name; et al. and placeholders cannot finalize an ingest")
+    if not re.fullmatch(r"(?:19|20)\d{2}", str(evidence.get("year", "")).strip()):
+        raise ValueError("year must be a four-digit publication year before filename finalization")
+    if not valid_filename_keywords(final_title, evidence.get("filename_keywords")):
+        raise ValueError("filename_keywords must contain 2-3 distinctive terms from across the full title")
     if not isinstance(evidence.get("keywords", []), list):
         raise ValueError("keywords must be a list")
     for field in ("purpose", "one_sentence", "limitations", "relevance"):
@@ -325,7 +446,6 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
         raise PermissionError(f"Cannot rewrite locked record: {record_id}")
     # Validate the browser handoff before any rekey or card write. Scripts do
     # not launch an LLM: the active agent uses a browser or optional Aside.
-    publisher_check = validate_publisher_check(evidence.get("publisher_verification"), evidence)
     metadata_check = verification_result(evidence, publisher_check, root=root)
     metadata_check["source_hash"] = source_meta.get("source_hash", "")
     # The finalized summary metadata becomes the final identity of the record.
@@ -337,6 +457,10 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
     data, _ = read_yaml_md(card_path if card_path.exists() else root / "templates" / "template-paper-summary.md")
     data = migrate_card_schema(data)
     data.update({"record_id": record_id, "stem": stem, "title": final_title, "authors": final_authors, "year": str(evidence.get("year", "")), "research_design": final_design, "citation_key": evidence.get("citation_key") or slugify(f"{final_authors[0]} {evidence.get('year', '')}"), "tags": evidence.get("keywords", [])})
+    data["filename_status"] = source_meta.get("filename_status", {
+        "state": "canonical", "policy": "descriptive-v2", "keywords": evidence["filename_keywords"]
+    })
+    data["filename_status"] = {"state": "canonical", "policy": "descriptive-v2", "keywords": evidence["filename_keywords"]}
     if "doi" in evidence:
         data["doi"] = normalize_doi(evidence["doi"])
         data["url"] = "https://doi.org/" + data["doi"] if data["doi"] else publisher_check["url"]
@@ -353,11 +477,13 @@ def build_summary_card(root: Path, source: Path, evidence: dict[str, Any]) -> Pa
     data["metadata_verification"] = {"status": metadata_check["status"], "checked_at": metadata_check["checked_at"], "report": report, "metadata_digest": metadata_check["metadata_digest"]}
     data["metadata_authority"] = "publisher_page" if publisher_check["status"] == "verified" else "publisher_pdf"
     data["provenance"].update({"metadata_checked_at": metadata_check["checked_at"], "metadata_sources": [url for url in (metadata_check["crossref"].get("url"), publisher_check.get("url")) if url]})
-    data["summary"].update({"level": "deep", "status": "summarized", "structure_policy": "source_structure"})
+    data["summary"].update({"level": "deep", "status": "summarized", "structure_policy": "source_structure", "source_coverage": coverage})
     data["related"] = related_metadata(root, stem)
-    quote_status = "partial" if any(item["verification"] == "source_text" for section in sections for item in section["claims"]) else "verified"
+    every_quote = [item for section in sections for item in section["claims"]]
+    every_quote += [item for entry in quoted.values() for item in entry["quotes"]]
+    quote_status = "partial" if any(item["verification"] == "source_text" for item in every_quote) else "verified"
     data["verification"] = {"summary_verified": False, "quote_verification_status": quote_status, "quote_verification_pass_rate": 1.0, "claim_verification_pass_rate": 1.0, "requires_human_review": True, "verified_at": ""}
-    write_yaml_md(card_path, data, build_body(root, data, evidence, sections))
+    write_yaml_md(card_path, data, build_body(root, data, evidence, sections, quoted, critical_notes, coverage))
     return card_path
 
 

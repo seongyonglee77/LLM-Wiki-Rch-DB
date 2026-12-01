@@ -4,7 +4,7 @@ This folder is the active llm-wiki root.
 
 ## Public repository profile
 
-This repository uses `km-config.json` with `publication_profile: public-summary-only`. PDFs may exist in a local untracked `papers/` or `inbox/` folder for future ingest, but they must never be committed. Cards, parsed sources, wiki pages, registry/index outputs, and `wiki-site/` are the publishable layers. QC ignores the deliberately absent PDF layer only under this explicit profile; all other required layers and links must still exist.
+This repository uses `km-config.json` with `publication_profile: public-summary-only`. PDFs may exist in a local untracked `papers/` or `inbox/` folder for future ingest, but they must never be committed. Parsed full text (`sources/`, `wiki-site/sources/`) is other authors' copyrighted work: it is git-ignored and must never be pushed or published. Before publishing cards, wiki pages or `wiki-site/`, check the quotations and figures, and confirm with the user that the repository and any Pages site should be public. The Pages workflow runs only when started by hand. QC ignores the deliberately absent PDF layer only under this explicit profile; all other required layers and links must still exist.
 
 ## Language contract
 
@@ -12,6 +12,19 @@ This repository uses `km-config.json` with `publication_profile: public-summary-
 - `wiki/`, overview/concept/question/project explanations, navigation indexes, and their labels use the configured `wiki_language`. The public template defaults to English (`wiki_language: en`).
 - At setup, ask separately for the paper/card/source language and the wiki/synthesis language when either is unset. Offer English, Korean, or another specified language; never infer the choice from the model, operating-system locale, or chat language.
 - A paper record remains in its configured paper language; the navigation and explanatory synthesis layer follows its separately configured wiki language.
+
+## Setup requests (“install this”, “설치해 줘”, “setup”)
+
+When the user asks you to set up this downloaded folder, do it for them. Do not hand them commands to type.
+
+1. Confirm this folder (it contains this file, `km-config.json` and `scripts/`) as the database. If it is inside a temporary or download folder, ask where it should live first.
+2. Check Python 3.10+. PDF ingest also needs Docling; rch-search and project-init need only Python.
+3. Ask, one short question at a time: which agents (Claude Code, Codex, GJC); which skills (`rch-search`, `project-init`, `project-literature`, `llm-wiki-ops`; the user may leave any out); the paper language and wiki language if unset; and an optional research folder to include in search. Warn that a research folder must not expose participant or student data.
+4. Preview: `python scripts/install_research_tools.py --clients <list> --skills <list> [--workspace "PHD=<folder>"]`. Summarize the planned writes.
+5. After the user agrees, repeat with `--apply`. The installer records this computer's database path in the “Local installation” block at the end of this file and in `~/.rch/search.json`.
+6. Verify with `python scripts/rch_search.py doctor` and report the database path, installed skills and anything skipped. Existing skills the installer did not create are never replaced without `--force`; ask before using it.
+
+If the user moves the folder, run steps 4–6 again from the new location with `--force`.
 
 ## Startup
 
@@ -60,11 +73,11 @@ Every ingest, audit, correction, and refresh must resolve an exact `record_id` b
    and its skill are optional; never silently skip verification when unavailable.
 5. If local evidence is missing, say so. Do not invent citations, DOI values, results, or claims.
 
-For a bound PhD project, the KM adapter must resolve the database from that project's `project-config.json`, not the current working directory. The allowed corpus is exactly `indexes/`, `wiki/`, `cards/`, and (only for evidence verification) `sources/`. Use internal DB search by default. Search the web only when the user explicitly asks for external/current literature. Preserve the KM engine fallback order (GraphRAG, Obsidian CLI, Obsidian MCP, restricted text fallback); engine choice does not change the corpus reading order above. Never silently scan the whole vault or unrelated folders.
+From any folder, use the `rch-search` skill (`scripts/rch_search.py`). It is read-only, needs no server and ranks words rather than meaning: expand the question into several queries and re-rank candidates by reading their summaries. Search the web only when the user explicitly asks for external or current literature.
 
 ## Ingest Trigger
 
-This repository-local `llm-wiki-ops` skill handles DB ingest and maintenance when the agent is operating in this DB root. It is not the PhD project's general KM search workflow. A bare `ingest` request means every top-level PDF in this root's `inbox/`; if none exist, report that there is nothing to ingest and do not run an empty pipeline.
+This repository-local `llm-wiki-ops` skill handles DB ingest and maintenance when the agent is operating in this DB root. It is not a general search workflow; use `rch-search` for searching. A bare `ingest` request means every top-level PDF in this root's `inbox/`; if none exist, report that there is nothing to ingest and do not run an empty pipeline.
 
 When the user says "ingest this file", "ingest all new PDFs in inbox", or equivalent natural language, run the complete workflow:
 
@@ -90,6 +103,8 @@ The rebuild step also maintains `wiki/{overviews,concepts,projects,questions}/in
 
 The optional static web layer lives in `wiki-site/`. It is generated from `wiki/`, `cards/`, and `sources/` by `scripts/build_html_site.py`, must remain separate from canonical Markdown, and must be safe to publish through GitHub Pages. Rebuild it after wiki, card, or source changes and verify that generated local HTML links and assets resolve.
 
+Deep-summary contract: keep the card structure (YAML, `# Quick Card`, `# Structured Summary`, `# Deep Summary`) of `templates/template-paper-summary.md`. The Deep Summary is quotation-based: at least three substantive claims each for Theory & Literature Review, Findings and Discussion (or a coverage note when the source cannot support them), each with an exact quotation checked against the parsed source. Evidence JSON must also give `detail_quotes` for gaps_and_research_questions, theoretical_framework, methodology, limitations and conclusion (a verified quotation each, or `no_quote_reason`), one-line `source_coverage`, and 1-5 `critical_notes` that are the reader's assessment, never the authors' claims. Do not invent quotations or page numbers.
+
 Use `scripts/ingest_batch.py` for deterministic file operations. LLM judgment is used for improving summaries after source extraction; scripts do not call another LLM.
 
 Follow `docs/metadata-verification.md` for the required publisher evidence schema,
@@ -99,7 +114,7 @@ final publication from an article number or a DOI alone. Routine metadata audits
 skip locked records; explicit locked drift checks do not authorize modifications.
 No OpenAlex query or automatic recheck scheduler is implemented in this path.
 
-Filename normalization has two stages. Parsing creates a provisional stem so the source can be admitted and passed to the summary workflow. After summary metadata is finalized, the canonical writer rekeys the PDF, source, card, wiki, and parse manifest to the final `YYYY_Author_ShortTitle` stem. The same final stem is used by registry, index, bibliography, QC, and HTML outputs. Collisions receive deterministic author suffixes; filename decisions do not require a second full-document LLM read.
+Filename normalization has two stages. Parsing creates a provisional stem so the source can be admitted and passed to the summary workflow. Before summary finalization, require a real title, a four-digit citation year, every named author, and 2-3 descriptive title terms chosen from across the full title. Reject `et al.` and placeholders; avoid generic field or academic wording and never select the first three words by position. After these checks, `fill_summary_cards.py` rekeys the PDF, source, card, wiki, and parse manifest to the final `YYYY_AuthorSurnames_DescriptiveTitleTerms` stem. Persist `filename_status.state: canonical`, policy `descriptive-v2`, and the chosen terms in YAML. Resolve collisions by choosing alternate title terms; stop if no distinct descriptive name is possible. QC flags every provisional record, including unsummarized records, and checks canonical stems, layer paths, source/card bibliographic fields, and record IDs. It also flags missing metadata-verification records. Reuse finalized metadata without a second full-document LLM read.
 
 PDF extraction order is Docling first, then `opendataloader-pdf`, then `pypdf`, then `pdftotext`. Record the extractor used and any earlier fallback failures in the parse manifest.
 

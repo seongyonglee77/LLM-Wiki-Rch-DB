@@ -132,8 +132,9 @@ python scripts/metadata_audit.py --record-id 'paper:<exact-stem>'
 The audit performs real Crossref comparison, saves dated paper-scoped reports, and
 leaves cards/bibliography unchanged. The active agent also performs the publisher
 inspection. Add `--include-locked` only for an explicitly requested locked drift
-audit. QC detects pending verification, missing reports, and bibliographic changes
-after verification. The public-summary-only profile continues to permit deliberately
+audit. QC detects missing verification records, pending checks, missing reports,
+bibliographic changes after verification, provisional filenames, and mismatched
+record layers. The public-summary-only profile continues to permit deliberately
 absent local PDF files while validating the other layers.
 
 ## Official references

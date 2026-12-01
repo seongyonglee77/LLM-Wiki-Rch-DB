@@ -44,9 +44,10 @@ class SummaryCardBuilderTests(unittest.TestCase):
     def evidence(self):
         return {
             "record_id": "paper:sample",
-            "title": "A sample study",
+            "title": "A sample intervention study",
             "authors": ["Author, Ada"],
             "year": "2026",
+            "filename_keywords": ["Sample", "Intervention"],
             "publisher_verification": {"method": "aside", "status": "unavailable", "url": "https://publisher.example.test/sample", "checked_at": utc_now(), "notes": "Synthetic Aside connection failure fixture; not a real browser claim."},
             "research_design": "empirical",
             "citation_key": "author2026sample",
@@ -85,6 +86,15 @@ class SummaryCardBuilderTests(unittest.TestCase):
                 ]},
             ],
             "limitations": "This fixture has no external-validity evidence.",
+            "source_coverage": "full fixture, pp. 1-3",
+            "critical_notes": ["Cannot support causal claims."],
+            "detail_quotes": {
+                "gaps_and_research_questions": [{"quote": "The authors call for situated evidence.", "page": 1, "verification": "source_page"}],
+                "theoretical_framework": {"no_quote_reason": "The source names no framework."},
+                "methodology": [{"quote": "Interviews showed stronger transfer.", "page": 2, "verification": "source_page"}],
+                "limitations": {"no_quote_reason": "The source states no limitation."},
+                "conclusion": [{"quote": "The authors recommend contextual support.", "page": 3, "verification": "source_page"}],
+            },
             "relevance": "Useful for testing citation-grounded cards.",
         }
 
@@ -101,6 +111,38 @@ class SummaryCardBuilderTests(unittest.TestCase):
         self.assertIn("## Gaps & Research Questions", body)
         self.assertIn("## Key Claims", body)
         self.assertNotIn("## Directly Citable Evidence", body)
+
+    def test_deep_summary_requires_quotations_for_core_items(self):
+        source = self.root / "sources" / "sample.md"
+        before = source.read_bytes()
+        cases = []
+        for field in summary_builder.QUOTED_DETAIL_FIELDS:
+            evidence = self.evidence()
+            del evidence["detail_quotes"][field]
+            cases.append((evidence, f"detail_quotes.{field}"))
+        invented = self.evidence()
+        invented["detail_quotes"]["conclusion"] = [{"quote": "Invented sentence.", "page": 3, "verification": "source_page"}]
+        cases.append((invented, "was not found in the parsed source"))
+        for key, message in (("critical_notes", "critical_notes"), ("source_coverage", "source_coverage")):
+            evidence = self.evidence()
+            del evidence[key]
+            cases.append((evidence, message))
+        for evidence, message in cases:
+            with self.assertRaisesRegex(ValueError, message):
+                summary_builder.build_summary_card(self.root, source, evidence)
+            self.assertEqual(source.read_bytes(), before)
+
+    def test_card_shows_quotes_coverage_and_critical_notes(self):
+        result = summary_builder.build_summary_card(self.root, self.root / "sources" / "sample.md", self.evidence())
+        data, body = summary_builder.read_yaml_md(result)
+        self.assertEqual(data["summary"]["source_coverage"], "full fixture, pp. 1-3")
+        self.assertIn("- Source coverage: full fixture, pp. 1-3", body)
+        self.assertIn("### Method Evidence", body)
+        self.assertIn('- Evidence: "The authors recommend contextual support." (p. 3; source_page-verified)', body)
+        self.assertIn("- No direct quotation: The source names no framework.", body)
+        self.assertIn("## Critical Notes", body)
+        for heading in ("# Quick Card", "# Structured Summary", "# Deep Summary"):
+            self.assertIn(heading, body)
 
     def test_template_uses_the_consolidated_yaml_schema(self):
         data, _ = summary_builder.read_yaml_md(ROOT / "templates" / "template-paper-summary.md")
@@ -119,6 +161,22 @@ class SummaryCardBuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "aside-browser"):
             summary_builder.build_summary_card(self.root, source, evidence)
         self.assertEqual(source.read_bytes(), before)
+        self.assertEqual(list((self.root / "cards").glob("*.md")), [])
+
+    def test_et_al_cannot_finalize_a_record(self):
+        evidence = self.evidence()
+        evidence["authors"] = ["Author, Ada", "et al."]
+        with self.assertRaisesRegex(ValueError, "every author by name"):
+            summary_builder.build_summary_card(self.root, self.root / "sources" / "sample.md", evidence)
+        self.assertTrue((self.root / "sources" / "sample.md").exists())
+        self.assertEqual(list((self.root / "cards").glob("*.md")), [])
+
+    def test_filename_terms_must_be_distinctive_title_terms(self):
+        evidence = self.evidence()
+        evidence["filename_keywords"] = ["Generative", "English"]
+        with self.assertRaisesRegex(ValueError, "filename_keywords"):
+            summary_builder.build_summary_card(self.root, self.root / "sources" / "sample.md", evidence)
+        self.assertTrue((self.root / "sources" / "sample.md").exists())
         self.assertEqual(list((self.root / "cards").glob("*.md")), [])
 
     def test_unavailable_checks_do_not_become_verified(self):

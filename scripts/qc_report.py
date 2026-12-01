@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from llm_wiki_common import add_root_arg, iter_cards, load_registry, read_yaml_md, utc_now
+from filename_normalizer import canonical_stem_from_metadata, valid_filename_keywords
 from synthesis_map import synthesis_links_for
 from verify_metadata import metadata_digest
 
@@ -41,9 +42,45 @@ def qc_report(root: Path) -> dict:
             issues.append({"type": "duplicate_doi", "doi": doi, "record_ids": ids})
     for card in iter_cards(root):
         data, body = read_yaml_md(card)
+        rid = data.get("record_id", f"paper:{card.stem}")
+        filename_status = data.get("filename_status") or {}
+        if filename_status.get("state") != "canonical" or filename_status.get("policy") != "descriptive-v2":
+            issues.append({"record_id": rid, "type": "filename_not_finalized", "state": filename_status.get("state")})
+        authors = data.get("authors")
+        if not data.get("title") or not data.get("year") or not isinstance(authors, list) or not authors:
+            issues.append({"record_id": rid, "type": "canonical_metadata_incomplete"})
+        elif any(not str(name).strip() or str(name).strip().casefold().replace(".", "") in {"et al", "unknown", "last name first name"} for name in authors):
+            issues.append({"record_id": rid, "type": "canonical_authors_incomplete", "authors": authors})
+        elif filename_status.get("state") == "canonical":
+            if not valid_filename_keywords(data["title"], filename_status.get("keywords")):
+                issues.append({"record_id": rid, "type": "filename_keywords_invalid", "keywords": filename_status.get("keywords")})
+            expected = canonical_stem_from_metadata(data["title"], authors, data["year"], card.stem, filename_status.get("keywords"))
+            if card.stem != expected:
+                issues.append({"record_id": rid, "type": "filename_metadata_mismatch", "actual": card.stem, "expected": expected})
+        if rid != f"paper:{card.stem}" or data.get("stem", card.stem) != card.stem:
+            issues.append({"record_id": rid, "type": "filename_record_id_mismatch", "stem": card.stem})
+        provenance = data.get("provenance") or {}
+        source_rel = provenance.get("source_path")
+        pdf_rel = provenance.get("pdf_path")
+        required_layers = [("source", source_rel), ("wiki", f"wiki/{card.stem}.md")]
+        if pdf_rel:
+            required_layers.append(("pdf", pdf_rel))
+        elif not public_summary_only:
+            issues.append({"record_id": rid, "type": "filename_layer_mismatch", "layer": "pdf", "path": pdf_rel})
+        for layer, rel in required_layers:
+            path = root / str(rel) if rel else None
+            optional_absent_pdf = public_summary_only and layer == "pdf" and (path is None or not path.exists())
+            if not optional_absent_pdf and (path is None or not path.is_file() or path.stem != card.stem):
+                issues.append({"record_id": rid, "type": "filename_layer_mismatch", "layer": layer, "path": rel})
+        if source_rel and (root / str(source_rel)).is_file():
+            source_data, _ = read_yaml_md(root / str(source_rel))
+            mismatches = [field for field in ("title", "authors", "year", "doi") if str(source_data.get(field) or "") != str(data.get(field) or "")]
+            if source_data.get("record_id") != rid or source_data.get("stem") != card.stem or mismatches:
+                issues.append({"record_id": rid, "type": "source_card_metadata_mismatch", "fields": mismatches})
         metadata_check = data.get("metadata_verification") or {}
-        if metadata_check:
-            rid = data.get("record_id", f"paper:{card.stem}")
+        if not metadata_check:
+            issues.append({"record_id": rid, "type": "metadata_verification_missing"})
+        else:
             if metadata_check.get("status") != "verified":
                 issues.append({"record_id": rid, "type": "metadata_verification_pending", "status": metadata_check.get("status")})
             elif metadata_check.get("metadata_digest") != metadata_digest(data):

@@ -1,8 +1,7 @@
 name: Deploy research wiki
 
+# Manual only: a push must never publish a research wiki by accident.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

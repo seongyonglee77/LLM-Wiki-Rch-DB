@@ -1,424 +1,138 @@
-import contextlib
-import io
+import importlib.util
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
+
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-from install_research_tools import InstallError, build_parser, display_path, main, plan_install  # noqa: E402
-
-
-def make_templates(root: Path) -> Path:
-    template_root = root / "templates" / "research-skills"
-    for name in ("project-init", "project-literature", "km-search", "llm-wiki-ops"):
-        folder = template_root / name
-        folder.mkdir(parents=True)
-        (folder / "SKILL.md").write_text(f"# {name}\nDB={{{{DB_ROOT}}}}\n", encoding="utf-8")
-    return template_root
-
-
-def parse_args(*items: str):
-    return build_parser().parse_args(list(items))
-
-
-def run_main(args: list[str]) -> int:
-    with contextlib.redirect_stdout(io.StringIO()):
-        return main(args)
+SPEC = importlib.util.spec_from_file_location("install_research_tools", ROOT / "scripts" / "install_research_tools.py")
+installer = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+sys.modules["install_research_tools"] = installer
+SPEC.loader.exec_module(installer)
 
 
 class InstallResearchToolsTests(unittest.TestCase):
-    def test_preview_does_not_write_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            skills_dir = root / "skills"
-            agents_root = root / "research-agents"
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name).resolve()
+        self.home = self.base / "home"
+        self.db = self.base / "my research db"
+        self.home.mkdir()
+        (self.db / "registry").mkdir(parents=True)
+        (self.db / "scripts").mkdir()
+        (self.db / "km-config.json").write_text("{}", encoding="utf-8")
+        (self.db / "scripts" / "rch_search.py").write_text("# search\n", encoding="utf-8")
+        (self.db / "AGENTS.md").write_text("# Rules\n\nKeep this line.\n", encoding="utf-8")
+        for name in installer.ALL_SKILLS:
+            folder = self.db / "templates" / "research-skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: d\n---\nDB {{{{DB_ROOT}}}}\n", encoding="utf-8")
+        references = self.db / "templates" / "research-skills" / "rch-search" / "references"
+        references.mkdir()
+        (references / "external-search.md").write_text("external\n", encoding="utf-8")
 
-            actions = plan_install(
-                parse_args(
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(skills_dir),
-                    "--agents-root",
-                    str(agents_root),
-                )
-            )
+    def tearDown(self):
+        self.tmp.cleanup()
 
-            self.assertTrue(any(action.kind == "write" for action in actions))
-            self.assertFalse((skills_dir / "project-init" / "SKILL.md").exists())
-            self.assertFalse((agents_root / "AGENTS.md").exists())
+    def run_install(self, apply=True, clients=("claude", "codex"), skills=installer.ALL_SKILLS, workspaces=(), **extra):
+        return installer.install(self.db, self.home, list(clients), list(skills), list(workspaces), apply=apply, **extra)
 
-    def test_apply_installs_rendered_skills_bindings_and_bounded_agents(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            skills_dir = root / "skills"
-            agents_root = root / "research-agents"
+    def config(self):
+        return json.loads((self.home / ".rch" / "search.json").read_text(encoding="utf-8"))
 
-            exit_code = run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(skills_dir),
-                    "--skills-dir",
-                    str(skills_dir),
-                    "--agents-root",
-                    str(agents_root),
-                ]
-            )
+    def test_preview_writes_nothing(self):
+        before = (self.db / "AGENTS.md").read_bytes()
+        result = self.run_install(apply=False)
+        self.assertFalse(result["applied"])
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual((self.db / "AGENTS.md").read_bytes(), before)
 
-            self.assertEqual(exit_code, 0)
-            skill_file = skills_dir / "project-init" / "SKILL.md"
-            self.assertIn(str(db_root.resolve()), skill_file.read_text(encoding="utf-8"))
-            self.assertNotIn("{{DB_ROOT}}", skill_file.read_text(encoding="utf-8"))
-            binding = json.loads((skills_dir / "project-init" / "binding.json").read_text(encoding="utf-8"))
-            self.assertEqual(binding["schema_version"], 1)
-            self.assertEqual(binding["db_root"], str(db_root.resolve()))
-            self.assertIsNone(binding["km_upstream_path"])
+    def test_apply_installs_skills_for_each_client_with_the_database_path(self):
+        self.run_install()
+        for folder in (self.home / ".claude" / "skills", self.home / ".agents" / "skills"):
+            for name in installer.ALL_SKILLS:
+                text = (folder / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(self.db.as_posix(), text)
+                self.assertNotIn("{{DB_ROOT}}", text)
+            self.assertTrue((folder / "rch-search" / "references" / "external-search.md").is_file())
+        self.assertEqual(self.config()["db_root"], self.db.as_posix())
 
-            config = json.loads((agents_root / "rch-db" / "config.json").read_text(encoding="utf-8"))
-            self.assertEqual(config["phd_root"], "Undecided")
-            self.assertFalse(config["phd_reads_allowed"])
-            self.assertEqual(config["allowlisted_projects"], [])
-            self.assertEqual(config["read_scope"]["phd_read_policy"], "disallowed")
-            self.assertEqual(config["write_scope"], ["reports", "candidates", "briefings"])
-            self.assertTrue((agents_root / "rch-projects" / "briefings").is_dir())
-            self.assertTrue((agents_root / "CLAUDE.md").exists())
-            self.assertTrue((agents_root / "GEMINI.md").exists())
+    def test_path_is_recorded_in_agents_once_per_system(self):
+        self.run_install()
+        self.run_install()
+        text = (self.db / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Keep this line.", text)
+        self.assertEqual(text.count(installer.BLOCK_BEGIN), 1)
+        self.assertEqual(text.count(f"- {installer.system_label()}: DB root `{self.db.as_posix()}`"), 1)
 
-    def test_agents_have_role_specific_phd_allowlist_scope(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            phd_root = root / "phd"
-            db_root.mkdir()
-            phd_root.mkdir()
-            template_root = make_templates(root)
-            agents_root = root / "research-agents"
+    def test_lines_for_other_systems_are_kept(self):
+        other = f"{installer.BLOCK_BEGIN}\n- OtherOS: DB root `/x`; search config `y`\n{installer.BLOCK_END}\n"
+        (self.db / "AGENTS.md").write_text("# Rules\n" + other + "after\n", encoding="utf-8")
+        self.run_install()
+        text = (self.db / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("- OtherOS: DB root `/x`", text)
+        self.assertIn(f"- {installer.system_label()}: DB root", text)
+        self.assertTrue(text.rstrip().endswith("after"))
 
-            run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--phd-root",
-                    str(phd_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(root / "skills"),
-                    "--agents-root",
-                    str(agents_root),
-                ]
-            )
+    def test_selected_skills_only(self):
+        self.run_install(clients=["claude"], skills=["rch-search"])
+        self.assertEqual([p.name for p in (self.home / ".claude" / "skills").iterdir()], ["rch-search"])
+        self.assertFalse((self.home / ".agents").exists())
 
-            db_config = json.loads((agents_root / "rch-db" / "config.json").read_text(encoding="utf-8"))
-            projects_config = json.loads((agents_root / "rch-projects" / "config.json").read_text(encoding="utf-8"))
-            self.assertFalse(db_config["phd_reads_allowed"])
-            self.assertIsNone(db_config["read_scope"]["phd_root"])
-            self.assertEqual(projects_config["allowlisted_projects"], [])
-            self.assertTrue(projects_config["phd_reads_allowed"])
-            self.assertEqual(projects_config["read_scope"]["phd_read_policy"], "allowlisted_projects_only")
-            self.assertEqual(projects_config["read_scope"]["allowed_project_files"], ["PROJECT.md", "STATUS.md"])
-            self.assertFalse(projects_config["read_scope"]["auto_scan_phd"])
+    def test_existing_unmanaged_skill_is_not_replaced_without_force(self):
+        target = self.home / ".claude" / "skills" / "rch-search"
+        target.mkdir(parents=True)
+        (target / "SKILL.md").write_text("mine\n", encoding="utf-8")
+        result = self.run_install(clients=["claude"], skills=["rch-search"])
+        self.assertEqual((target / "SKILL.md").read_text(encoding="utf-8"), "mine\n")
+        self.assertTrue(any(a["action"].startswith("skipped") for a in result["actions"]))
+        self.run_install(clients=["claude"], skills=["rch-search"], force=True)
+        self.assertIn("name: rch-search", (target / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(list(target.glob("SKILL.md.*.bak"))), 1)
 
-    def test_existing_agent_text_is_backed_up_before_replacement(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            agents_root = root / "research-agents"
-            agents_root.mkdir()
-            (agents_root / "AGENTS.md").write_text("human notes\n", encoding="utf-8")
+    def test_existing_legacy_codex_folder_is_updated_in_place(self):
+        legacy = self.home / ".codex" / "skills" / "rch-search"
+        legacy.mkdir(parents=True)
+        (legacy / "binding.json").write_text(json.dumps({"managed_by": installer.MANAGED_BY}), encoding="utf-8")
+        (legacy / "SKILL.md").write_text("old\n", encoding="utf-8")
+        self.run_install(clients=["codex"], skills=["rch-search"])
+        self.assertIn("name: rch-search", (legacy / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.home / ".agents" / "skills" / "rch-search").exists())
 
-            run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(root / "skills"),
-                    "--agents-root",
-                    str(agents_root),
-                ]
-            )
+    def test_workspace_is_added_and_other_settings_survive(self):
+        research = self.base / "research"
+        research.mkdir()
+        (self.home / ".rch").mkdir()
+        (self.home / ".rch" / "search.json").write_text(
+            json.dumps({"exclude": ["secret"], "projects": [{"id": "P-A", "path": "x"}]}), encoding="utf-8"
+        )
+        self.run_install(workspaces=[("PHD", research)])
+        data = self.config()
+        self.assertEqual(data["workspaces"], [{"id": "PHD", "path": research.as_posix()}])
+        self.assertEqual(data["exclude"], ["secret"])
+        self.assertEqual(data["projects"], [{"id": "P-A", "path": "x"}])
 
-            backups = list(agents_root.glob("AGENTS.md.*.bak"))
-            self.assertEqual(len(backups), 1)
-            self.assertEqual(backups[0].read_text(encoding="utf-8"), "human notes\n")
-            self.assertIn("managed-by", (agents_root / "AGENTS.md").read_text(encoding="utf-8"))
+    def test_other_database_in_config_needs_force(self):
+        (self.home / ".rch").mkdir()
+        (self.home / ".rch" / "search.json").write_text(json.dumps({"db_root": str(self.base / "elsewhere")}), encoding="utf-8")
+        with self.assertRaises(installer.InstallError):
+            self.run_install()
 
-    def test_unmanaged_agent_config_aborts_before_skill_writes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            skills_dir = root / "skills"
-            agents_root = root / "research-agents"
-            (agents_root / "rch-db").mkdir(parents=True)
-            (agents_root / "rch-db" / "config.json").write_text('{"owner":"person"}\n', encoding="utf-8")
+    def test_home_cannot_be_a_workspace(self):
+        with self.assertRaises(installer.InstallError):
+            self.run_install(workspaces=[("PHD", self.home)])
 
-            with self.assertRaises(InstallError):
-                plan_install(
-                    parse_args(
-                        "--apply",
-                        "--db-root",
-                        str(db_root),
-                        "--template-root",
-                        str(template_root),
-                        "--skills-dir",
-                        str(skills_dir),
-                        "--agents-root",
-                        str(agents_root),
-                    )
-                )
-            self.assertFalse((skills_dir / "project-init" / "SKILL.md").exists())
+    def test_incomplete_database_is_refused(self):
+        (self.db / "scripts" / "rch_search.py").unlink()
+        with self.assertRaises(installer.InstallError):
+            self.run_install(apply=False)
 
-    def test_skip_agents_allows_second_platform_skill_deployment_without_touching_agent_hub(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            agents_root = root / "research-agents"
-
-            run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(root / "skills-native"),
-                    "--agents-root",
-                    str(agents_root),
-                ]
-            )
-            original_config = (agents_root / "rch-db" / "config.json").read_text(encoding="utf-8")
-            run_main(
-                [
-                    "--apply",
-                    "--skip-agents",
-                    "--path-style",
-                    "windows",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(root / "skills-windows"),
-                    "--agents-root",
-                    str(agents_root),
-                ]
-            )
-
-            self.assertEqual((agents_root / "rch-db" / "config.json").read_text(encoding="utf-8"), original_config)
-            self.assertTrue((root / "skills-windows" / "project-init" / "SKILL.md").exists())
-
-    def test_backups_existing_skill_and_preserves_km_upstream_skill(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            skills_dir = root / "skills"
-            (skills_dir / "project-init").mkdir(parents=True)
-            (skills_dir / "project-init" / "SKILL.md").write_text("old project init", encoding="utf-8")
-            (skills_dir / "km-search").mkdir(parents=True)
-            (skills_dir / "km-search" / "SKILL.md").write_text("upstream km content", encoding="utf-8")
-
-            run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(skills_dir),
-                    "--agents-root",
-                    str(root / "agents"),
-                ]
-            )
-
-            backups = list((skills_dir / "project-init").glob("SKILL.md.*.bak"))
-            self.assertEqual(len(backups), 1)
-            self.assertEqual(backups[0].read_text(encoding="utf-8"), "old project init")
-            self.assertEqual(
-                (skills_dir / "km-search" / "upstream-SKILL.md").read_text(encoding="utf-8"),
-                "upstream km content",
-            )
-            self.assertIn("# km-search", (skills_dir / "km-search" / "SKILL.md").read_text(encoding="utf-8"))
-
-    def test_refuses_unmanaged_binding_json(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            skills_dir = root / "skills"
-            (skills_dir / "project-init").mkdir(parents=True)
-            (skills_dir / "project-init" / "binding.json").write_text('{"owner":"person"}\n', encoding="utf-8")
-
-            with self.assertRaises(InstallError):
-                plan_install(
-                    parse_args(
-                        "--apply",
-                        "--db-root",
-                        str(db_root),
-                        "--template-root",
-                        str(template_root),
-                        "--skills-dir",
-                        str(skills_dir),
-                        "--agents-root",
-                        str(root / "agents"),
-                    )
-                )
-
-    def test_fetch_km_requires_apply_and_disallows_db_nested_checkout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-
-            with self.assertRaises(InstallError):
-                plan_install(
-                    parse_args(
-                        "--fetch-km",
-                        "--db-root",
-                        str(db_root),
-                        "--template-root",
-                        str(template_root),
-                        "--skills-dir",
-                        str(root / "skills"),
-                        "--agents-root",
-                        str(root / "agents"),
-                    )
-                )
-            with self.assertRaises(InstallError):
-                plan_install(
-                    parse_args(
-                        "--apply",
-                        "--fetch-km",
-                        "--db-root",
-                        str(db_root),
-                        "--template-root",
-                        str(template_root),
-                        "--skills-dir",
-                        str(root / "skills"),
-                        "--agents-root",
-                        str(root / "agents"),
-                        "--km-source",
-                        str(db_root / "runtime" / "knowledge-manager"),
-                    )
-                )
-
-    def test_fetch_km_reuses_valid_repo_and_records_revision_without_copying(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            km_source = root / "km"
-            (km_source / ".git").mkdir(parents=True)
-            (km_source / "some-skill").mkdir()
-            (km_source / "some-skill" / "SKILL.md").write_text("# upstream\n", encoding="utf-8")
-            (km_source / ".agent" / "skills" / "km-search").mkdir(parents=True)
-            (km_source / ".agent" / "skills" / "km-search" / "SKILL.md").write_text(
-                "# upstream km-search\n", encoding="utf-8"
-            )
-
-            with mock.patch("install_research_tools.run_git", return_value="abc123"):
-                run_main(
-                    [
-                        "--apply",
-                        "--fetch-km",
-                        "--db-root",
-                        str(db_root),
-                        "--template-root",
-                        str(template_root),
-                        "--skills-dir",
-                        str(root / "skills"),
-                        "--agents-root",
-                        str(root / "agents"),
-                        "--km-source",
-                        str(km_source),
-                    ]
-                )
-
-            binding = json.loads((root / "skills" / "km-search" / "binding.json").read_text(encoding="utf-8"))
-            self.assertEqual(binding["km_upstream_path"], str(km_source.resolve()))
-            self.assertEqual(binding["km_git_rev"], "abc123")
-            self.assertFalse((root / "skills" / "some-skill").exists())
-            self.assertEqual(
-                (root / "skills" / "km-search" / "upstream-SKILL.md").read_text(encoding="utf-8"),
-                "# upstream km-search\n",
-            )
-
-    @unittest.skipIf(not hasattr(Path, "symlink_to"), "symlink support unavailable")
-    def test_km_search_symlink_is_detached_without_touching_upstream_cache(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            db_root = root / "db"
-            db_root.mkdir()
-            template_root = make_templates(root)
-            upstream_repo = root / "plugin-cache" / "knowledge-manager"
-            upstream_skill_dir = upstream_repo / "skills" / "km-search"
-            upstream_skill_dir.mkdir(parents=True)
-            (upstream_repo / ".git").mkdir()
-            upstream_skill = upstream_skill_dir / "SKILL.md"
-            upstream_skill.write_text("real upstream cache skill", encoding="utf-8")
-            skills_dir = root / "skills"
-            km_dir = skills_dir / "km-search"
-            km_dir.mkdir(parents=True)
-            linked_skill = km_dir / "SKILL.md"
-            linked_skill.symlink_to(upstream_skill)
-
-            run_main(
-                [
-                    "--apply",
-                    "--db-root",
-                    str(db_root),
-                    "--template-root",
-                    str(template_root),
-                    "--skills-dir",
-                    str(skills_dir),
-                    "--agents-root",
-                    str(root / "agents"),
-                ]
-            )
-
-            self.assertFalse(linked_skill.is_symlink())
-            self.assertEqual(upstream_skill.read_text(encoding="utf-8"), "real upstream cache skill")
-            self.assertEqual((km_dir / "upstream-SKILL.md").read_text(encoding="utf-8"), "real upstream cache skill")
-            self.assertEqual(len(list(km_dir.glob("SKILL.md.*.bak"))), 1)
-            binding = json.loads((km_dir / "binding.json").read_text(encoding="utf-8"))
-            self.assertEqual(binding["km_upstream_path"], str(upstream_repo.resolve()))
-
-    def test_windows_path_style_renders_db_root_for_skills_and_binding(self):
-        self.assertEqual(display_path(Path("/mnt/d/Example DB"), "windows"), "D:/Example DB")
-        self.assertEqual(display_path(Path("/tmp/Example DB"), "windows"), "/tmp/Example DB")
+    def test_repository_templates_are_complete(self):
+        for name in installer.ALL_SKILLS:
+            self.assertIn("SKILL.md", installer.render_source(ROOT / "templates" / "research-skills" / name, "D:/db"))
 
 
 if __name__ == "__main__":

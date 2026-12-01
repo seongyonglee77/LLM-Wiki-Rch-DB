@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from filename_normalizer import canonical_stem, collision_stem  # noqa: E402
+from filename_normalizer import canonical_stem, collision_stem, discriminative_keywords, valid_filename_keywords  # noqa: E402
 
 
 class FilenameNormalizerTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class FilenameNormalizerTests(unittest.TestCase):
 
 (Accepted May 10, 2024)
 """
-        self.assertEqual(canonical_stem(source), "2024_Morgan-Chen-Kim_Impact-Chatbot-Assisted-Flipped")
+        self.assertEqual(canonical_stem(source), "2024_Morgan-Chen-Kim_Chatbot-Assisted-Flipped-Efl")
 
     def test_uses_body_metadata_and_skips_journal_boilerplate(self):
         first_fixture = """---
@@ -50,6 +50,13 @@ Alex Rivera a , Casey Park b , Jordan Smith c,* , Morgan Lee d
         self.assertEqual(collision_stem("2024_Lee_AI_Teacher_Agency", set()), "2024_Lee_AI_Teacher_Agency")
         self.assertEqual(collision_stem("2024_Lee_AI_Teacher_Agency", {"2024_Lee_AI_Teacher_Agency"}), "2024_Lee-a_AI_Teacher_Agency")
         self.assertEqual(collision_stem("2024_Lee_AI_Teacher_Agency", {"2024_Lee_AI_Teacher_Agency", "2024_Lee-a_AI_Teacher_Agency"}), "2024_Lee-b_AI_Teacher_Agency")
+
+    def test_final_keywords_skip_generic_field_terms_and_use_title_context(self):
+        title = "Generative AI and English language teaching: A global Englishes perspective"
+        keywords = discriminative_keywords(title, [title, "Generative AI and English language learning", "AI language teaching with chatbots"])
+        self.assertEqual(keywords, ["Global", "Englishes"])
+        self.assertTrue(valid_filename_keywords(title, keywords))
+        self.assertFalse(valid_filename_keywords(title, ["Generative", "English"]))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,15 @@ def sha_tree(root: Path) -> dict[str, str]:
     return hashes
 
 
+def require_symlinks(test: unittest.TestCase) -> None:
+    """Skip where the account may not create symlinks (typical on Windows)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            (Path(tmp) / "link").symlink_to(Path(tmp) / "target")
+        except (OSError, NotImplementedError):
+            test.skipTest("creating symlinks is not permitted on this computer")
+
+
 class ProjectLiteratureTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -208,6 +217,7 @@ class ProjectLiteratureTests(unittest.TestCase):
             project_literature.validate_project(str(self.project))
 
     def test_output_symlink_rejected_before_mutation(self):
+        require_symlinks(self)
         if not hasattr(os, "symlink"):
             self.skipTest("symlink unavailable")
         outside = self.base / "outside-status.md"

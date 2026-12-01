@@ -40,3 +40,15 @@ logs/
 /index.md
 /sources 1.md
 /sources.md
+
+# Parsed full text of other authors' papers: never publish.
+sources/*
+!sources/.gitkeep
+wiki-site/sources/
+
+# Agent runtime state and local backups.
+.omc/
+.gjc/
+.claude/settings.local.json
+*.bak
+
